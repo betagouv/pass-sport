@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.2",
-    "@testcontainers/redis": "^12.2.1",
+    "@testcontainers/redis": "^12.2.2",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "^0.31.11",
