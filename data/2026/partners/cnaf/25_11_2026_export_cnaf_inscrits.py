@@ -1,18 +1,21 @@
 """Export to the CNAF of its beneficiaries who activated their 2026 pass, with its own values.
 
-    25_11_2026_export_cnaf_inscrits.py <inscrits-AAAA-MM-JJTHH-MM-SS.csv>
+    25_11_2026_export_cnaf_inscrits.py <inscrits-AAAA-MM-JJTHH-MM-SS.csv> <lca_inscrits_sans_matricule.tsv>
 
-The input is the output of extraction_inscrits.sql (production LCA database, exercice 5,
-inscriptions in state 1-4). The two raw CNAF files come from data/.env:
+The first input is the output of extraction_inscrits.sql (production LCA database, exercice 5,
+inscriptions in state 1-4). The second one is the output of cnaf_matricule_fc_lca_matching_export.sql,
+which gives the allocataire identity of the CAF beneficiaries without a matricule.
+The two raw CNAF files come from data/.env:
 - CNAF_PATHFILE_2026        the file clean_cnaf_1_before_qf_batch.ipynb reads
 - CNAF_PATHFILE_10_06_2026  the AEEH file 10_06_2026_clean_cnaf_aeeh.ipynb reads
 
-- Keep the CAF inscrits that have a matricule
-- Find each one again in the raw files, on matricule + child nom, prenom and birthdate
-  (see cnaf_inscrits_lib)
-- Write the matched rows, with the CNAF's raw values and sorted by CODORG, to
-  cnaf-<input file name>
-- Write the identifiers of the inscrits that were not found to
+- Find each CAF inscrit again in the raw files (see cnaf_inscrits_lib):
+  - with a matricule: on matricule + child nom, prenom and birthdate
+  - without one: on the five identity fields of cnaf_matricule_fc_lca_matching, 'unique'
+    verdicts only
+- Write the matched rows of both kinds alike, with the CNAF's raw values and sorted by CODORG,
+  to cnaf-<input file name>
+- Write the identifiers of the inscrits that were not found, and why, to
   cnaf-non-retrouves-<timestamp>.csv, next to it
 """
 
@@ -35,6 +38,7 @@ for _root in (DATA_DIR, PARTNERS_DIR, CNAF_DIR):
 
 import clean_cnaf_lib as cnaf  # noqa: E402
 import cnaf_inscrits_lib as inscrits  # noqa: E402
+import cnaf_matricule_fc_lca_matching as fc  # noqa: E402
 import partners_lib as partners  # noqa: E402
 
 ACTIVATED_ETATS = {'1', '2', '3', '4'}
@@ -50,9 +54,10 @@ def main() -> None:
     # The files below carry identities.
     os.umask(0o007)
 
-    if len(sys.argv) != 2:
-        sys.exit(f"usage : {sys.argv[0]} <inscrits-AAAA-MM-JJTHH-MM-SS.csv>")
+    if len(sys.argv) != 3:
+        sys.exit(f"usage : {sys.argv[0]} <inscrits-AAAA-MM-JJTHH-MM-SS.csv> <lca_inscrits_sans_matricule.tsv>")
     inscrits_filepath = Path(sys.argv[1])
+    lca_sans_matricule_filepath = Path(sys.argv[2])
 
     cnaf_filepath = os.environ['CNAF_PATHFILE_2026']
     cnaf_aeeh_filepath = os.environ['CNAF_PATHFILE_10_06_2026']
@@ -70,6 +75,7 @@ def main() -> None:
 
     df_raw = inscrits.build_raw_candidates(df_first, df_aeeh)
     print(f"{len(df_raw)} distinct raw row(s) with a matricule and a child birthdate")
+    df_fc_candidates = inscrits.build_fc_candidates(df_first, df_aeeh)
 
     # --- inscrits
     df_inscrits = pd.read_csv(inscrits_filepath, sep=';', dtype=str, keep_default_na=False,
@@ -80,26 +86,39 @@ def main() -> None:
         f"unexpected id_etat: {sorted(set(df_inscrits['id_etat']) - ACTIVATED_ETATS)}"
     print(f"{len(df_inscrits)} inscription(s) read from {inscrits_filepath}")
 
-    is_caf = df_inscrits['organisme'].str.strip().str.upper() == inscrits.INSCRITS_ORGANISME
-    without_matricule = is_caf & (df_inscrits['allocataire_matricule'].str.strip() == '')
-    print(f"  - {is_caf.sum()} CAF, {without_matricule.sum()} of them without a matricule (left out)")
+    df_avec = inscrits.select_cnaf_inscrits(df_inscrits)
+    df_sans = inscrits.select_cnaf_inscrits_sans_matricule(df_inscrits)
+    print(f"{len(df_avec) + len(df_sans)} CAF beneficiary(ies) to find in the raw files: "
+          f"{len(df_avec)} with a matricule, {len(df_sans)} without")
 
-    df_selected = inscrits.select_cnaf_inscrits(df_inscrits)
-    print(f"{len(df_selected)} CAF beneficiary(ies) with a matricule to find in the raw files")
+    # --- match, with a matricule
+    df_matched_avec, df_unmatched_avec, several_candidates_count = inscrits.match_inscrits(df_avec, df_raw)
+    assert len(df_matched_avec) + len(df_unmatched_avec) == len(df_avec)
 
-    # --- match
-    df_matched, df_unmatched, several_candidates_count = inscrits.match_inscrits(df_selected, df_raw)
-    assert len(df_matched) + len(df_unmatched) == len(df_selected)
-
-    print(f"{len(df_matched)} found, {len(df_unmatched)} not found")
-    if len(df_unmatched):
-        print(df_unmatched['situation'].value_counts().to_string())
+    print(f"\nWith a matricule: {len(df_matched_avec)} found, {len(df_unmatched_avec)} not found")
+    if len(df_unmatched_avec):
+        print(df_unmatched_avec['situation'].value_counts().to_string())
     print(f"{several_candidates_count} beneficiary(ies) matching several raw rows, "
           "the one with the same situation kept (first file on a tie)")
+
+    # --- match, without a matricule
+    df_lca = fc.load_lca(lca_sans_matricule_filepath)
+    print(f"\n{len(df_lca)} beneficiary(ies) read from {lca_sans_matricule_filepath}")
+    df_matched_sans, df_unmatched_sans = inscrits.match_inscrits_sans_matricule(
+        df_sans, df_lca, df_fc_candidates)
+    assert len(df_matched_sans) + len(df_unmatched_sans) == len(df_sans)
+
+    print(f"Without a matricule: {len(df_matched_sans)} found ('unique' verdict), "
+          f"{len(df_unmatched_sans)} not found")
+    if len(df_unmatched_sans):
+        print(df_unmatched_sans.groupby(['motif', 'situation']).size().to_string())
+
+    # --- output
+    df_matched = pd.concat([df_matched_avec, df_matched_sans], ignore_index=True)
+    print(f"\n{len(df_matched)} beneficiary(ies) found in all, by raw file:")
     print(df_matched['fichier'].value_counts().sort_index()
           .rename(index={1: cnaf_filepath, 2: cnaf_aeeh_filepath}).to_string())
 
-    # --- output
     df_output = inscrits.format_output(df_matched)
     duplicate_count = len(df_matched) - len(df_output)
     if duplicate_count:
@@ -110,6 +129,7 @@ def main() -> None:
     df_output.to_csv(output_filepath, sep=';', index=False, encoding='utf-8')
     print(f"{len(df_output)} row(s) written to {output_filepath}")
 
+    df_unmatched = pd.concat([df_unmatched_avec, df_unmatched_sans], ignore_index=True)
     df_unmatched.to_csv(unmatched_filepath, sep=';', index=False, encoding='utf-8')
     print(f"{len(df_unmatched)} identifier(s) of the inscrits not found written to {unmatched_filepath}")
 

@@ -7,6 +7,7 @@ import pandas as pd
 
 import clean_cnaf_lib as cnaf
 import cnaf_inscrits_lib as lib
+import cnaf_matricule_fc_lca_matching as fc
 
 
 def _first_file(*rows):
@@ -50,6 +51,23 @@ def _inscrits(*rows):
     return pd.DataFrame([defaults | row for row in rows])
 
 
+def _lca(**overrides):
+    """A row of the LCA export of the beneficiaries without a matricule, matching _child()."""
+    return {
+        'beneficiaire_id': '1', 'situation': 'jeune', 'genre': 'M', 'nom': 'VORTAPIX',
+        'prenom': 'QUORVANE', 'date_naissance': '2012-02-03', 'allocataire_qualite': '',
+        'allocataire_nom': 'VORTAPIX', 'allocataire_prenom': 'TRASPELINE',
+        'allocataire_date_naissance': '1984-07-14', 'allocataire_code_insee_naissance': '',
+    } | overrides
+
+
+def _export_sans(df_first, df_aeeh, df_inscrits, *lca_rows):
+    return lib.match_inscrits_sans_matricule(
+        lib.select_cnaf_inscrits_sans_matricule(df_inscrits),
+        pd.DataFrame(lca_rows, columns=fc.LCA_COLUMNS),
+        lib.build_fc_candidates(df_first, df_aeeh))
+
+
 def _export(df_first, df_aeeh, df_inscrits):
     df_raw = lib.build_raw_candidates(df_first, df_aeeh)
     df_matched, df_unmatched, several = lib.match_inscrits(
@@ -91,6 +109,7 @@ def test_non_caf_inscrits_and_missing_matricules_are_left_out():
     )
 
     assert lib.select_cnaf_inscrits(df_inscrits).empty
+    assert lib.select_cnaf_inscrits_sans_matricule(df_inscrits)['beneficiaire_id'].tolist() == ['2']
     assert len(lib.build_raw_candidates(df_first, _aeeh_file())) == 1
 
 
@@ -140,6 +159,7 @@ def test_inscrit_not_found_is_returned_with_its_identifiers_only():
     assert df_output.empty
     assert list(df_unmatched.columns) == lib.UNMATCHED_COLUMNS
     assert df_unmatched['beneficiaire_id'].tolist() == ['7']
+    assert df_unmatched['motif'].tolist() == [lib.MOTIF_NOT_FOUND]
 
 
 def test_unparsable_child_birthdate_never_matches():
@@ -166,3 +186,86 @@ def test_output_has_the_requested_columns_sorted_by_codorg_as_a_number():
     assert list(df_output.columns) == lib.OUTPUT_COLUMNS
     assert 'NOM_BENEF' in df_output.columns and 'NOMENF' not in df_output.columns
     assert df_output['CODORG'].tolist() == ['7', '21', '143']
+
+
+def test_padded_lca_matricule_finds_the_unpadded_aeeh_row():
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883'))
+    df_inscrits = _inscrits({'allocataire_matricule': '0099883', 'situation': 'AEEH'})
+
+    df_output, df_unmatched, _ = _export(_first_file(), df_aeeh, df_inscrits)
+
+    assert df_unmatched.empty
+    assert df_output['MATRICULE'].tolist() == ['99883']
+
+
+def test_inscrit_without_matricule_is_exported_alike():
+    df_first = _first_file(
+        _child(codorg='143', matricule='9990001'),
+        _child(codorg='21', matricule='9990002', prenom='MIVALDOZ'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1'},
+        {'beneficiaire_id': '2', 'prenom': 'MIVALDOZ', 'allocataire_matricule': ''},
+    )
+
+    df_matched_avec, _, _ = lib.match_inscrits(
+        lib.select_cnaf_inscrits(df_inscrits), lib.build_raw_candidates(df_first, _aeeh_file()))
+    df_matched_sans, df_unmatched_sans = _export_sans(
+        df_first, _aeeh_file(), df_inscrits, _lca(beneficiaire_id='2', prenom='MIVALDOZ'))
+    df_output = lib.format_output(pd.concat([df_matched_avec, df_matched_sans]))
+
+    assert df_unmatched_sans.empty
+    assert list(df_output.columns) == lib.OUTPUT_COLUMNS
+    assert df_output[['CODORG', 'MATRICULE', 'PRENOMENF']].values.tolist() == [
+        ['21', '9990002', 'MIVALDOZ'], ['143', '9990001', 'QUORVANE']]
+    assert df_output.loc[0, 'RESPDOS'] == 'VORTAPIX'
+    assert df_output.loc[0, 'DTNAIDOS'] == '14/07/1984'
+
+
+def test_inscrit_without_matricule_not_found_gets_its_verdict_as_motif():
+    df_first = _first_file(
+        _child(matricule='9990001'),
+        _child(matricule='9990002'),
+        _child(matricule='9990003', prenom='BRELINOX'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1', 'allocataire_matricule': ''},
+        {'beneficiaire_id': '2', 'prenom': 'BRELINOX', 'allocataire_matricule': ''},
+        {'beneficiaire_id': '3', 'prenom': 'ZORMIDAL', 'allocataire_matricule': ''},
+    )
+
+    df_matched, df_unmatched = _export_sans(
+        df_first, _aeeh_file(), df_inscrits,
+        _lca(beneficiaire_id='1'),
+        _lca(beneficiaire_id='2', prenom='BRELINOX', allocataire_prenom='PLOVERANE'),
+    )
+
+    assert df_matched.empty
+    assert list(df_unmatched.columns) == lib.UNMATCHED_COLUMNS
+    assert dict(zip(df_unmatched['beneficiaire_id'], df_unmatched['motif'])) == {
+        '1': 'ambigu', '2': 'aucun', '3': lib.MOTIF_NOT_IN_FC_EXPORT}
+
+
+def test_inscrit_without_matricule_in_both_files_keeps_the_row_of_its_situation():
+    df_first = _first_file(_child(origine='ARS'))
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='9990001'))
+    df_inscrits = _inscrits({'allocataire_matricule': '', 'situation': 'AEEH'})
+
+    df_matched, _ = _export_sans(df_first, df_aeeh, df_inscrits, _lca(situation='AEEH'))
+
+    # the ARS row scores higher (allocataire birthdate), the situation still wins
+    assert df_matched['fichier'].tolist() == [2]
+    assert df_matched.loc[0, 'ORIGINESELECTION'] == 'AEEH'
+
+
+def test_aah_inscrit_without_matricule_is_found_through_the_allocataire_columns():
+    df_first = _first_file(_child(origine='AAH', nom='KLUMEDOR', prenom='TRASPELINE',
+                                  dtnaienf='14/07/1984', SEXENF='F'))
+    df_inscrits = _inscrits({'allocataire_matricule': '', 'situation': 'AAH'})
+    lca = _lca(situation='AAH', genre='F', nom='VORTAPIX', prenom='TRASPELINE',
+               date_naissance='1984-07-14')
+
+    df_matched, df_unmatched = _export_sans(df_first, _aeeh_file(), df_inscrits, lca)
+
+    assert df_unmatched.empty
+    assert lib.format_output(df_matched).loc[0, 'NOM_BENEF'] == 'KLUMEDOR'

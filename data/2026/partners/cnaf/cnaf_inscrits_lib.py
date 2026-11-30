@@ -6,9 +6,13 @@ LCA database. Each CAF row is found again in the two raw CNAF files:
 - the file clean_cnaf_1_before_qf_batch.ipynb reads (cnaf.CNAF_RAW_COLUMNS)
 - the 2026-10-06 AEEH file 10_06_2026_clean_cnaf_aeeh.ipynb reads (cnaf.CNAF_RAW_COLUMNS_10_06_2026)
 
-The key is the allocataire matricule plus the child's nom, prenom and birthdate. The matricule
-alone names the household, so it would also export the siblings who never activated. CODORG is
-not part of the key because the extract does not carry it.
+Inscrits with a matricule are found on the matricule plus the child's nom, prenom and birthdate.
+The matricule alone names the household, so it would also export the siblings who never
+activated. CODORG is not part of the key because the extract does not carry it.
+
+Inscrits without one (they came through FranceConnect) are found by the identity matching of
+cnaf_matricule_fc_lca_matching, on the LCA export of cnaf_matricule_fc_lca_matching_export.sql.
+Only its 'unique' verdicts are exported. Both kinds end up in the same output, alike.
 
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
@@ -17,6 +21,7 @@ libs. See test_cnaf_inscrits_lib.py.
 import pandas as pd
 
 import clean_cnaf_lib as cnaf
+import cnaf_matricule_fc_lca_matching as fc
 from utils.data_utils import unaccent_and_upper
 
 INSCRITS_ORGANISME = 'CAF'
@@ -44,14 +49,17 @@ OUTPUT_COLUMNS = [
 
 KEY_COLUMNS = ['cle_matricule', 'cle_nom', 'cle_prenom', 'cle_date_naissance']
 
-UNMATCHED_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation']
+UNMATCHED_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'motif']
+
+MOTIF_NOT_FOUND = 'non retrouvé'
+MOTIF_NOT_IN_FC_EXPORT = "absent de l'export FC"
 
 
 def _identity_key(matricule: pd.Series, nom: pd.Series, prenom: pd.Series,
                   date_naissance_iso: pd.Series) -> dict:
     """The match key, normalised the way the pipeline normalised nom/prenom before injection."""
     return {
-        'cle_matricule': matricule.str.strip(),
+        'cle_matricule': fc.pad_matricules(matricule.str.strip()),
         'cle_nom': nom.str.strip().map(unaccent_and_upper),
         'cle_prenom': prenom.str.strip().map(unaccent_and_upper),
         'cle_date_naissance': date_naissance_iso,
@@ -122,10 +130,61 @@ def match_inscrits(
                   .reset_index(drop=True))
 
     df_unmatched = df_keyed.loc[
-        ~df_keyed['beneficiaire_id'].isin(df_matched['beneficiaire_id']), UNMATCHED_COLUMNS
-    ].reset_index(drop=True)
+        ~df_keyed['beneficiaire_id'].isin(df_matched['beneficiaire_id'])
+    ].assign(motif=MOTIF_NOT_FOUND)[UNMATCHED_COLUMNS].reset_index(drop=True)
 
     return df_matched, df_unmatched, several_candidates_count
+
+
+def build_fc_candidates(df_first: pd.DataFrame, df_aeeh: pd.DataFrame) -> pd.DataFrame:
+    """Both raw files shaped for the identity matching, each row carrying its RAW_COLUMNS and file."""
+    return pd.concat([
+        fc.shape_cnaf_ars(df_first, passthrough=df_first[RAW_COLUMNS].assign(fichier=1)),
+        fc.shape_cnaf_aeeh(df_aeeh, passthrough=align_aeeh_export(df_aeeh).assign(fichier=2)),
+    ], ignore_index=True)
+
+
+def select_cnaf_inscrits_sans_matricule(df_inscrits: pd.DataFrame) -> pd.DataFrame:
+    """CAF beneficiaries without a matricule, one row per beneficiary."""
+    mask = ((df_inscrits['organisme'].str.strip().str.upper() == INSCRITS_ORGANISME)
+            & (df_inscrits['allocataire_matricule'].str.strip() == ''))
+    return df_inscrits[mask].drop_duplicates(subset='beneficiaire_id').reset_index(drop=True)
+
+
+def match_inscrits_sans_matricule(
+    df_inscrits: pd.DataFrame, df_lca: pd.DataFrame, df_fc_candidates: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One raw CNAF row per inscrit without a matricule whose identity verdict is 'unique'.
+
+    df_lca is the LCA export of these beneficiaries (fc.load_lca), restricted here to
+    df_inscrits. Among the pairs kept for the one matricule found, the row of the same
+    situation wins, then the first file, then the best score, as in match_inscrits.
+
+    Returns (df_matched, df_unmatched), shaped like match_inscrits'. The motif of an unmatched
+    inscrit is its verdict ('aucun', 'ambigu'), or MOTIF_NOT_IN_FC_EXPORT.
+    """
+    df_lca = df_lca[df_lca['beneficiaire_id'].isin(df_inscrits['beneficiaire_id'])]
+    pairs = fc.score_paires(fc.match(df_lca, df_fc_candidates))
+    verdicts = fc.verdicts(df_lca, pairs).set_index('beneficiaire_id')['verdict']
+
+    unique_ids = verdicts.index[verdicts == 'unique']
+    kept = pairs[pairs['enfant_ok'] & pairs['allocataire_ok'] & ~pairs['rejet']
+                 & pairs['beneficiaire_id'].isin(unique_ids)]
+    kept = kept.assign(meme_situation=kept['situation']
+                       == kept['ORIGINESELECTION'].map(cnaf.SITUATION_BY_ORIGIN))
+    df_matched = (kept
+                  .sort_values(['beneficiaire_id', 'meme_situation', 'fichier', 'score'],
+                               ascending=[True, False, True, False], kind='stable')
+                  .drop_duplicates(subset='beneficiaire_id')
+                  [['beneficiaire_id', 'situation', 'fichier', *RAW_COLUMNS]]
+                  .reset_index(drop=True))
+
+    motifs = df_inscrits['beneficiaire_id'].map(verdicts).fillna(MOTIF_NOT_IN_FC_EXPORT)
+    df_unmatched = (df_inscrits.assign(motif=motifs)
+                    .loc[lambda df: df['motif'] != 'unique', UNMATCHED_COLUMNS]
+                    .reset_index(drop=True))
+
+    return df_matched, df_unmatched
 
 
 def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:

@@ -83,27 +83,39 @@ def pad_matricules(matricules: pd.Series) -> pd.Series:
     return matricules.mask(is_numeric, matricules.str.zfill(MATRICULE_LENGTH))
 
 
-def _shape_cnaf(df: pd.DataFrame, fichier: str) -> pd.DataFrame:
+def _shape_cnaf(df: pd.DataFrame, fichier: str, passthrough: pd.DataFrame | None) -> pd.DataFrame:
+    """CNAF_COLUMNS, plus the passthrough columns (indexed like df) carried as they are."""
     df = partners.normalize_allocataire_qualite(df)[CNAF_COLUMNS].copy()
     df = df.fillna('')
     df['allocataire-matricule'] = pad_matricules(df['allocataire-matricule'])
     df['date_naissance'] = _to_iso_date(df['date_naissance'])
     df['allocataire-date_naissance'] = _to_iso_date(df['allocataire-date_naissance'])
     df['fichier_cnaf'] = fichier
+    if passthrough is not None:
+        df = df.join(passthrough)
     return df[df['allocataire-matricule'] != '']
+
+
+def shape_cnaf_ars(df: pd.DataFrame, passthrough: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The ARS/AAH/AEEH export, already cleaned (cnaf.clean_raw_cnaf)."""
+    return _shape_cnaf(cnaf.map_cnaf_columns(df), 'ars', passthrough)
+
+
+def shape_cnaf_aeeh(df: pd.DataFrame, passthrough: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The 2026-10-06 AEEH export, already stripped."""
+    return _shape_cnaf(cnaf.map_cnaf_columns(df, cnaf.CNAF_COLUMN_MAPPING_10_06_2026),
+                       'aeeh_10_06', passthrough)
 
 
 def load_cnaf_ars(path: str) -> pd.DataFrame:
     """The ARS/AAH/AEEH export, read as clean_cnaf_1_before_qf_batch.ipynb does."""
-    df = cnaf.clean_raw_cnaf(cnaf.read_raw_cnaf_csv(path))
-    return _shape_cnaf(cnaf.map_cnaf_columns(df), 'ars')
+    return shape_cnaf_ars(cnaf.clean_raw_cnaf(cnaf.read_raw_cnaf_csv(path)))
 
 
 def load_cnaf_aeeh(path: str) -> pd.DataFrame:
     """The 2026-10-06 AEEH export, read as 10_06_2026_clean_cnaf_aeeh.ipynb does."""
     df = cnaf.read_raw_cnaf_csv(path, columns=cnaf.CNAF_RAW_COLUMNS_10_06_2026, skiprows=1)
-    df = partners.strip_all_string_columns(df)
-    return _shape_cnaf(cnaf.map_cnaf_columns(df, cnaf.CNAF_COLUMN_MAPPING_10_06_2026), 'aeeh_10_06')
+    return shape_cnaf_aeeh(partners.strip_all_string_columns(df))
 
 
 def load_lca(path: str, avec_courriel: bool = False) -> pd.DataFrame:

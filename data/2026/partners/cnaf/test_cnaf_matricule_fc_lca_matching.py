@@ -262,3 +262,13 @@ def test_same_household_in_both_files_with_unpadded_aeeh_matricule_is_unique(tmp
     assert result.loc[0, 'verdict'] == 'unique'
     assert result.loc[0, 'matricule'] == '0099883'
     assert result.loc[0, 'fichier_cnaf'] == 'aeeh_10_06|ars'
+
+
+def test_shape_cnaf_aeeh_carries_the_passthrough_columns_as_they_are():
+    df_raw = pd.DataFrame([{column: '' for column in cnaf.CNAF_RAW_COLUMNS_10_06_2026}
+                           | {'matricul': '99883', 'dtnaienf': '09/03/2014'}])
+
+    df = poc.shape_cnaf_aeeh(df_raw, passthrough=pd.DataFrame({'MATRICULE': ['99883']}))
+
+    assert df.iloc[0]['allocataire-matricule'] == '0099883'
+    assert df.iloc[0]['MATRICULE'] == '99883'
