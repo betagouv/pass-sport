@@ -19,6 +19,8 @@
 !2026/partners/franceconnect/check_confirmed.sql
 !2026/dashboard/load_dashboard.sql
 !2026/dn-pipeline/match_dn.sql
+!2026/partners/cnaf/cnaf_matricule_fc_lca_matching_export.sql
+!2026/partners/cnaf/cnaf_conjoints_fc_export.sql
 !2026/partners/v_pays_territoire_2026.csv
 
 ignored/
