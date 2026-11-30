@@ -272,3 +272,10 @@ def test_shape_cnaf_aeeh_carries_the_passthrough_columns_as_they_are():
 
     assert df.iloc[0]['allocataire-matricule'] == '0099883'
     assert df.iloc[0]['MATRICULE'] == '99883'
+
+
+def test_several_lca_rows_of_one_beneficiary_keep_their_own_pairs():
+    pairs = poc.match(pd.DataFrame([_lca(), _lca(allocataire_prenom='ORBELIN')]),
+                      pd.DataFrame([_cnaf()]))
+
+    assert pairs['allocataire_ok'].tolist() == [True, False]

@@ -1,10 +1,13 @@
 """Export to the CNAF of its beneficiaries who activated their 2026 pass, with its own values.
 
-    25_11_2026_export_cnaf_inscrits.py <inscrits-AAAA-MM-JJTHH-MM-SS.csv> <lca_inscrits_sans_matricule.tsv>
+    25_11_2026_export_cnaf_inscrits.py <inscrits-AAAA-MM-JJTHH-MM-SS.csv> \
+        <lca_inscrits_sans_matricule.tsv> <fc_conjoints.csv>
 
 The first input is the output of extraction_inscrits.sql (production LCA database, exercice 5,
 inscriptions in state 1-4). The second one is the output of cnaf_matricule_fc_lca_matching_export.sql,
-which gives the allocataire identity of the CAF beneficiaries without a matricule.
+which gives the allocataire identity of the CAF beneficiaries without a matricule. The third
+one is the output of cnaf_conjoints_fc_export.sql (FranceConnect worker database), which gives
+the CAF's answer naming both allocataires of each household that got a code.
 The two raw CNAF files come from data/.env:
 - CNAF_PATHFILE_2026        the file clean_cnaf_1_before_qf_batch.ipynb reads
 - CNAF_PATHFILE_10_06_2026  the AEEH file 10_06_2026_clean_cnaf_aeeh.ipynb reads
@@ -12,11 +15,13 @@ The two raw CNAF files come from data/.env:
 - Find each CAF inscrit again in the raw files (see cnaf_inscrits_lib):
   - with a matricule: on matricule + child nom, prenom and birthdate
   - without one: on the five identity fields of cnaf_matricule_fc_lca_matching, 'unique'
-    verdicts only
+    verdicts only, the allocataire being the parent who FranceConnected or the conjoint
 - Write the matched rows of both kinds alike, with the CNAF's raw values and sorted by CODORG,
   to cnaf-<input file name>
 - Write the identifiers of the inscrits that were not found, and why, to
   cnaf-non-retrouves-<timestamp>.csv, next to it
+- Write the identifiers of the inscrits only their conjoint matched, with the matricule found,
+  to cnaf-via-conjoint-<timestamp>.csv, next to it
 """
 
 import os
@@ -27,16 +32,18 @@ import pandas as pd
 from dotenv import load_dotenv
 
 # cnaf_inscrits_lib and clean_cnaf_lib sit next to this file, partners_lib one level up,
-# utils at the data/ root.
+# clean_fc_lib in its franceconnect sibling, utils at the data/ root.
 CNAF_DIR = Path(__file__).resolve().parent
 PARTNERS_DIR = CNAF_DIR.parent
+FRANCECONNECT_DIR = PARTNERS_DIR / 'franceconnect'
 DATA_DIR = PARTNERS_DIR.parent.parent
 
-for _root in (DATA_DIR, PARTNERS_DIR, CNAF_DIR):
+for _root in (DATA_DIR, PARTNERS_DIR, FRANCECONNECT_DIR, CNAF_DIR):
     if str(_root) not in sys.path:
         sys.path.insert(0, str(_root))
 
 import clean_cnaf_lib as cnaf  # noqa: E402
+import clean_fc_lib  # noqa: E402
 import cnaf_inscrits_lib as inscrits  # noqa: E402
 import cnaf_matricule_fc_lca_matching as fc  # noqa: E402
 import partners_lib as partners  # noqa: E402
@@ -49,21 +56,32 @@ INSCRITS_COLUMNS = [
 ]
 
 
+def load_conjoints(path: Path) -> pd.DataFrame:
+    """The conjoint of each code, resolved from the CAF's answer as the FranceConnect pipeline does."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding='utf-8')
+    df, _ = clean_fc_lib.resolve_allocataire_conjoint(df)
+    df = df[(df['match-conjoint_nom_naissance'] != '') | (df['match-conjoint_nom_usage'] != '')]
+    return df[inscrits.CONJOINT_COLUMNS].drop_duplicates(ignore_index=True)
+
+
 def main() -> None:
     load_dotenv()
     # The files below carry identities.
     os.umask(0o007)
 
-    if len(sys.argv) != 3:
-        sys.exit(f"usage : {sys.argv[0]} <inscrits-AAAA-MM-JJTHH-MM-SS.csv> <lca_inscrits_sans_matricule.tsv>")
+    if len(sys.argv) != 4:
+        sys.exit(f"usage : {sys.argv[0]} <inscrits-AAAA-MM-JJTHH-MM-SS.csv> "
+                 "<lca_inscrits_sans_matricule.tsv> <fc_conjoints.csv>")
     inscrits_filepath = Path(sys.argv[1])
     lca_sans_matricule_filepath = Path(sys.argv[2])
+    conjoints_filepath = Path(sys.argv[3])
 
     cnaf_filepath = os.environ['CNAF_PATHFILE_2026']
     cnaf_aeeh_filepath = os.environ['CNAF_PATHFILE_10_06_2026']
     output_filepath = inscrits_filepath.with_name(f"cnaf-{inscrits_filepath.name}")
-    unmatched_filepath = inscrits_filepath.with_name(
-        f"cnaf-non-retrouves-{inscrits_filepath.name.removeprefix('inscrits-')}")
+    timestamp = inscrits_filepath.name.removeprefix('inscrits-')
+    unmatched_filepath = inscrits_filepath.with_name(f"cnaf-non-retrouves-{timestamp}")
+    via_conjoint_filepath = inscrits_filepath.with_name(f"cnaf-via-conjoint-{timestamp}")
 
     # --- raw CNAF files
     df_first = cnaf.clean_raw_cnaf(cnaf.read_raw_cnaf_csv(cnaf_filepath))
@@ -104,11 +122,16 @@ def main() -> None:
     # --- match, without a matricule
     df_lca = fc.load_lca(lca_sans_matricule_filepath)
     print(f"\n{len(df_lca)} beneficiary(ies) read from {lca_sans_matricule_filepath}")
+    df_conjoints = load_conjoints(conjoints_filepath)
+    print(f"{len(df_conjoints)} household conjoint(s) identified in {conjoints_filepath}, "
+          f"{df_sans['id_psp'].isin(df_conjoints['id_psp']).sum()} of them for an inscrit without a matricule")
+
     df_matched_sans, df_unmatched_sans = inscrits.match_inscrits_sans_matricule(
-        df_sans, df_lca, df_fc_candidates)
+        df_sans, df_lca, df_fc_candidates, df_conjoints)
     assert len(df_matched_sans) + len(df_unmatched_sans) == len(df_sans)
 
     print(f"Without a matricule: {len(df_matched_sans)} found ('unique' verdict), "
+          f"{df_matched_sans['via_conjoint'].sum()} of them through the conjoint only, "
           f"{len(df_unmatched_sans)} not found")
     if len(df_unmatched_sans):
         print(df_unmatched_sans.groupby(['motif', 'situation']).size().to_string())
@@ -132,6 +155,11 @@ def main() -> None:
     df_unmatched = pd.concat([df_unmatched_avec, df_unmatched_sans], ignore_index=True)
     df_unmatched.to_csv(unmatched_filepath, sep=';', index=False, encoding='utf-8')
     print(f"{len(df_unmatched)} identifier(s) of the inscrits not found written to {unmatched_filepath}")
+
+    df_via_conjoint = inscrits.via_conjoint_report(df_sans, df_matched_sans)
+    df_via_conjoint.to_csv(via_conjoint_filepath, sep=';', index=False, encoding='utf-8')
+    print(f"{len(df_via_conjoint)} identifier(s) of the inscrits matched through their conjoint "
+          f"written to {via_conjoint_filepath}")
 
 
 if __name__ == '__main__':

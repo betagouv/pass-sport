@@ -12,7 +12,10 @@ activated. CODORG is not part of the key because the extract does not carry it.
 
 Inscrits without one (they came through FranceConnect) are found by the identity matching of
 cnaf_matricule_fc_lca_matching, on the LCA export of cnaf_matricule_fc_lca_matching_export.sql.
-Only its 'unique' verdicts are exported. Both kinds end up in the same output, alike.
+Only its 'unique' verdicts are exported. The CNAF files carry the responsable du dossier, who
+may be the other parent than the one who FranceConnected: the conjoint the CAF named in its
+quotient_familial answer is tried as a second allocataire persona, as the FranceConnect
+pipeline's own matching does. Both kinds end up in the same output, alike.
 
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
@@ -53,6 +56,16 @@ UNMATCHED_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation',
 
 MOTIF_NOT_FOUND = 'non retrouvé'
 MOTIF_NOT_IN_FC_EXPORT = "absent de l'export FC"
+MOTIF_OTHER_ALLOCATAIRE = 'enfant retrouvé, allocataire différent'
+
+# The second allocataire of each FranceConnect household, by code, as
+# clean_fc_lib.resolve_allocataire_conjoint resolves it.
+CONJOINT_COLUMNS = [
+    'id_psp', 'match-conjoint_nom_naissance', 'match-conjoint_nom_usage',
+    'match-conjoint_prenom', 'match-conjoint_date_naissance', 'match-conjoint_qualite',
+]
+
+VIA_CONJOINT_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'MATRICULE', 'CODORG']
 
 
 def _identity_key(matricule: pd.Series, nom: pd.Series, prenom: pd.Series,
@@ -151,32 +164,67 @@ def select_cnaf_inscrits_sans_matricule(df_inscrits: pd.DataFrame) -> pd.DataFra
     return df_inscrits[mask].drop_duplicates(subset='beneficiaire_id').reset_index(drop=True)
 
 
+def build_personas(df_lca: pd.DataFrame, df_inscrits: pd.DataFrame,
+                   df_conjoints: pd.DataFrame) -> pd.DataFrame:
+    """The LCA rows (persona 'connecte'), plus one row per name of the beneficiary's conjoint.
+
+    A conjoint row is the beneficiary's own, with the conjoint in the allocataire_* columns.
+    One per non-empty name, birth and usage: fc.match tries allocataire_nom against both
+    RESPDOS and NOMNAIDOS. The conjoint is found through the beneficiary's id_psp.
+    """
+    conjoints = (df_inscrits[['beneficiaire_id', 'id_psp']]
+                 .merge(df_conjoints.loc[df_conjoints['id_psp'] != '', CONJOINT_COLUMNS], on='id_psp')
+                 .merge(df_lca, on='beneficiaire_id'))
+    rows = [df_lca.assign(persona='connecte')]
+    for nom in ('match-conjoint_nom_naissance', 'match-conjoint_nom_usage'):
+        with_name = conjoints[conjoints[nom] != '']
+        rows.append(with_name.assign(
+            allocataire_nom=with_name[nom],
+            allocataire_prenom=with_name['match-conjoint_prenom'],
+            allocataire_date_naissance=with_name['match-conjoint_date_naissance'],
+            allocataire_qualite=with_name['match-conjoint_qualite'],
+            allocataire_code_insee_naissance='',
+            persona='conjoint',
+        )[[*df_lca.columns, 'persona']])
+    return pd.concat(rows, ignore_index=True).drop_duplicates(ignore_index=True)
+
+
 def match_inscrits_sans_matricule(
-    df_inscrits: pd.DataFrame, df_lca: pd.DataFrame, df_fc_candidates: pd.DataFrame
+    df_inscrits: pd.DataFrame, df_lca: pd.DataFrame, df_fc_candidates: pd.DataFrame,
+    df_conjoints: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One raw CNAF row per inscrit without a matricule whose identity verdict is 'unique'.
 
     df_lca is the LCA export of these beneficiaries (fc.load_lca), restricted here to
-    df_inscrits. Among the pairs kept for the one matricule found, the row of the same
-    situation wins, then the first file, then the best score, as in match_inscrits.
+    df_inscrits. Each beneficiary is matched under its connected allocataire and its conjoint
+    (build_personas); the verdict counts the matricules both reach. Among the pairs kept for
+    the one matricule found, the row of the same situation wins, then the first file, then the
+    best score, as in match_inscrits. via_conjoint tells the ones only the conjoint reached.
 
     Returns (df_matched, df_unmatched), shaped like match_inscrits'. The motif of an unmatched
-    inscrit is its verdict ('aucun', 'ambigu'), or MOTIF_NOT_IN_FC_EXPORT.
+    inscrit is its verdict ('aucun', 'ambigu'), MOTIF_OTHER_ALLOCATAIRE when the child alone
+    was found, or MOTIF_NOT_IN_FC_EXPORT.
     """
     df_lca = df_lca[df_lca['beneficiaire_id'].isin(df_inscrits['beneficiaire_id'])]
-    pairs = fc.score_paires(fc.match(df_lca, df_fc_candidates))
-    verdicts = fc.verdicts(df_lca, pairs).set_index('beneficiaire_id')['verdict']
+    pairs = fc.score_paires(fc.match(build_personas(df_lca, df_inscrits, df_conjoints),
+                                     df_fc_candidates))
+    df_verdicts = fc.verdicts(df_lca, pairs).set_index('beneficiaire_id')
+    verdicts = df_verdicts['verdict'].mask(
+        (df_verdicts['verdict'] == 'aucun') & (df_verdicts['enfant_seul_matricules'] > 0),
+        MOTIF_OTHER_ALLOCATAIRE)
 
     unique_ids = verdicts.index[verdicts == 'unique']
     kept = pairs[pairs['enfant_ok'] & pairs['allocataire_ok'] & ~pairs['rejet']
                  & pairs['beneficiaire_id'].isin(unique_ids)]
     kept = kept.assign(meme_situation=kept['situation']
                        == kept['ORIGINESELECTION'].map(cnaf.SITUATION_BY_ORIGIN))
+    connected_ids = kept.loc[kept['persona'] == 'connecte', 'beneficiaire_id']
     df_matched = (kept
                   .sort_values(['beneficiaire_id', 'meme_situation', 'fichier', 'score'],
                                ascending=[True, False, True, False], kind='stable')
                   .drop_duplicates(subset='beneficiaire_id')
-                  [['beneficiaire_id', 'situation', 'fichier', *RAW_COLUMNS]]
+                  .assign(via_conjoint=lambda df: ~df['beneficiaire_id'].isin(connected_ids))
+                  [['beneficiaire_id', 'situation', 'fichier', 'via_conjoint', *RAW_COLUMNS]]
                   .reset_index(drop=True))
 
     motifs = df_inscrits['beneficiaire_id'].map(verdicts).fillna(MOTIF_NOT_IN_FC_EXPORT)
@@ -185,6 +233,14 @@ def match_inscrits_sans_matricule(
                     .reset_index(drop=True))
 
     return df_matched, df_unmatched
+
+
+def via_conjoint_report(df_inscrits: pd.DataFrame, df_matched: pd.DataFrame) -> pd.DataFrame:
+    """The identifiers of the inscrits only their conjoint matched, with the matricule found."""
+    return (df_inscrits.merge(df_matched.loc[df_matched['via_conjoint'],
+                                             ['beneficiaire_id', 'MATRICULE', 'CODORG']],
+                              on='beneficiaire_id')
+            [VIA_CONJOINT_COLUMNS])
 
 
 def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:

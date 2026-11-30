@@ -163,11 +163,15 @@ def _comparable(column: str, values: pd.Series) -> pd.Series:
 
 def match(df_lca: pd.DataFrame, df_cnaf: pd.DataFrame) -> pd.DataFrame:
     """Every (LCA, CNAF) pair sharing beneficiary birthdate and nom, with the other identity
-    checks as boolean columns: enfant_ok (criteria 1-3), allocataire_ok (4-5)."""
-    lca = df_lca.assign(cle_nom=partners.normalise_recherche(df_lca['nom']))
+    checks as boolean columns: enfant_ok (criteria 1-3), allocataire_ok (4-5).
+
+    A beneficiary may come on several LCA rows (one per allocataire persona): each row keeps
+    its own pairs."""
+    lca = df_lca.reset_index(drop=True).rename_axis('lca_row').reset_index()
+    lca['cle_nom'] = partners.normalise_recherche(lca['nom'])
     pairs = lca.merge(
         _beneficiary_name_keys(df_cnaf), on=['date_naissance', 'cle_nom'],
-        suffixes=('', '_cnaf')).drop_duplicates(subset=['beneficiaire_id', 'cnaf_row'])
+        suffixes=('', '_cnaf')).drop_duplicates(subset=['lca_row', 'cnaf_row'])
 
     lca_allocataire_nom = partners.normalise_recherche(pairs['allocataire_nom'])
     via_usage = lca_allocataire_nom == partners.normalise_recherche(pairs['allocataire-nom'])
