@@ -1,7 +1,8 @@
--- Input of cnaf_matricule_fc_lca_matching.py: LCA beneficiaries of exercice 5, CAF, without matricule,
+-- Input of cnaf_matricule_fc_lca_matching.py, and second argument of 25_11_2026_export_cnaf_inscrits.py:
+-- LCA beneficiaries of exercice 5, CAF, without matricule,
 -- enrolled in a federation. Run on the production LCA database:
 --   psql "<LCA connection>" -f cnaf_matricule_fc_lca_matching_export.sql > lca_inscrits_sans_matricule.tsv
--- The allocataire_courriel column is only used with --avec-courriel and can be removed otherwise.
+-- The allocataire_courriel column is only used with --avec-courriel (never by the export) and can be removed otherwise.
 copy (
   select
     b.id                                             as beneficiaire_id,

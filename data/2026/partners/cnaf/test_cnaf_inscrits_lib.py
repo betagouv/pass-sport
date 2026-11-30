@@ -1,0 +1,355 @@
+"""Unit tests for cnaf_inscrits_lib, the matching behind 25_11_2026_export_cnaf_inscrits.py.
+
+Run from data/: source .venv/bin/activate && pytest 2026/partners/cnaf/test_cnaf_inscrits_lib.py
+"""
+
+import pandas as pd
+
+import clean_cnaf_lib as cnaf
+import cnaf_inscrits_lib as lib
+import cnaf_matricule_fc_lca_matching as fc
+
+
+def _first_file(*rows):
+    """Raw rows of the first CNAF file, every column blank unless given."""
+    return pd.DataFrame([{column: '' for column in cnaf.CNAF_RAW_COLUMNS} | row for row in rows],
+                        columns=cnaf.CNAF_RAW_COLUMNS)
+
+
+def _aeeh_file(*rows):
+    """Raw rows of the 2026-10-06 AEEH file, every column blank unless given."""
+    return pd.DataFrame(
+        [{column: '' for column in cnaf.CNAF_RAW_COLUMNS_10_06_2026} | row for row in rows],
+        columns=cnaf.CNAF_RAW_COLUMNS_10_06_2026)
+
+
+def _child(codorg='143', matricule='9990001', nom='VORTAPIX', prenom='QUORVANE',
+           dtnaienf='03/02/2012', origine='ARS', **overrides):
+    return {
+        'CODORG': codorg, 'MATRICULE': matricule, 'RESPDOS': 'VORTAPIX',
+        'NOMNAIDOS': 'KLUMEDOR', 'PRENOMDOS': 'TRASPELINE', 'DTNAIDOS': '14/07/1984',
+        'SEXDOS': 'F', 'NOMENF': nom, 'PRENOMENF': prenom, 'DTNAIENF': dtnaienf,
+        'SEXENF': 'M', 'ORIGINESELECTION': origine,
+    } | overrides
+
+
+def _aeeh_child(numorg='143', matricul='9990001', nomenf='VORTAPIX', prenomen='QUORVANE',
+                dtnaienf='03/02/2012'):
+    return {
+        'numorg': numorg, 'matricul': matricul, 'RESPDOS': 'VORTAPIX', 'NOMNAIDOS': 'KLUMEDOR',
+        'PRENOMDOS': 'TRASPELINE', 'DTNAIDOS': '', 'SEXDOS': '', 'nomenf': nomenf,
+        'prenomen': prenomen, 'dtnaienf': dtnaienf, 'sexeenf': 'M',
+    }
+
+
+def _inscrits(*rows):
+    defaults = {
+        'inscription_id': '1', 'beneficiaire_id': '1', 'id_etat': '1', 'id_psp': '26-ZZZZ-0001',
+        'nom': 'VORTAPIX', 'prenom': 'QUORVANE', 'date_naissance': '2012-02-03',
+        'organisme': 'CAF', 'situation': 'jeune', 'allocataire_matricule': '9990001',
+    }
+    return pd.DataFrame([defaults | row for row in rows])
+
+
+def _lca(**overrides):
+    """A row of the LCA export of the beneficiaries without a matricule, matching _child()."""
+    return {
+        'beneficiaire_id': '1', 'situation': 'jeune', 'genre': 'M', 'nom': 'VORTAPIX',
+        'prenom': 'QUORVANE', 'date_naissance': '2012-02-03', 'allocataire_qualite': '',
+        'allocataire_nom': 'VORTAPIX', 'allocataire_prenom': 'TRASPELINE',
+        'allocataire_date_naissance': '1984-07-14', 'allocataire_code_insee_naissance': '',
+    } | overrides
+
+
+def _conjoint(id_psp='26-ZZZZ-0001', nom_naissance='KLUMEDOR', nom_usage='', prenom='TRASPELINE',
+              date_naissance='1984-07-14', qualite='Mme'):
+    """The conjoint of the parent who FranceConnected: here the CNAF's responsable du dossier."""
+    return dict(zip(lib.CONJOINT_COLUMNS,
+                    [id_psp, nom_naissance, nom_usage, prenom, date_naissance, qualite]))
+
+
+def _other_parent(**overrides):
+    """The LCA row when the parent who FranceConnected is not the CNAF's allocataire."""
+    return _lca(allocataire_prenom='ORBELIN', allocataire_date_naissance='1982-01-01',
+                allocataire_qualite='M', **overrides)
+
+
+def _export_sans(df_first, df_aeeh, df_inscrits, *lca_rows, conjoints=()):
+    return lib.match_inscrits_sans_matricule(
+        lib.select_cnaf_inscrits_sans_matricule(df_inscrits),
+        pd.DataFrame(lca_rows, columns=fc.LCA_COLUMNS),
+        lib.build_fc_candidates(df_first, df_aeeh),
+        pd.DataFrame(list(conjoints), columns=lib.CONJOINT_COLUMNS))
+
+
+def _export(df_first, df_aeeh, df_inscrits):
+    df_raw = lib.build_raw_candidates(df_first, df_aeeh)
+    df_matched, df_unmatched, several = lib.match_inscrits(
+        lib.select_cnaf_inscrits(df_inscrits), df_raw)
+    return lib.format_output(df_matched), df_unmatched, several
+
+
+def test_align_aeeh_export_renames_to_first_file_columns():
+    result = lib.align_aeeh_export(_aeeh_file(_aeeh_child()))
+
+    assert list(result.columns) == lib.RAW_COLUMNS
+    assert result.loc[0, 'CODORG'] == '143'
+    assert result.loc[0, 'MATRICULE'] == '9990001'
+    assert result.loc[0, 'NOMENF'] == 'VORTAPIX'
+    assert result.loc[0, 'ORIGINESELECTION'] == 'AEEH'
+
+
+def test_raw_identity_is_normalised_like_the_injected_one():
+    df_first = _first_file(_child(nom=' Vortapix ', prenom='Zéphralune ', dtnaienf='03/02/2012'))
+    df_inscrits = _inscrits({'prenom': 'ZEPHRALUNE'})
+
+    df_output, df_unmatched, _ = _export(df_first, _aeeh_file(), df_inscrits)
+
+    assert len(df_output) == 1
+    assert df_unmatched.empty
+    # the CNAF's own values are exported, not the normalised key
+    assert df_output.loc[0, 'PRENOMENF'] == 'Zéphralune '
+    assert df_output.loc[0, 'DTNAIENF'] == '03/02/2012'
+
+
+def test_non_caf_inscrits_and_missing_matricules_are_left_out():
+    df_first = _first_file(
+        _child(),
+        _child(matricule='', prenom='MIVALDOZ'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1', 'organisme': 'MSA'},
+        {'beneficiaire_id': '2', 'prenom': 'MIVALDOZ', 'allocataire_matricule': ''},
+    )
+
+    assert lib.select_cnaf_inscrits(df_inscrits).empty
+    assert lib.select_cnaf_inscrits_sans_matricule(df_inscrits)['beneficiaire_id'].tolist() == ['2']
+    assert len(lib.build_raw_candidates(df_first, _aeeh_file())) == 1
+
+
+def test_sibling_without_inscription_is_not_exported():
+    df_first = _first_file(_child(prenom='QUORVANE'), _child(prenom='MIVALDOZ'))
+
+    df_output, _, _ = _export(df_first, _aeeh_file(), _inscrits({}))
+
+    assert df_output['PRENOMENF'].tolist() == ['QUORVANE']
+
+
+def test_child_in_both_files_keeps_the_row_of_its_situation():
+    df_first = _first_file(_child(origine='ARS', SEXDOS='F'))
+    df_aeeh = _aeeh_file(_aeeh_child())
+    df_raw = lib.build_raw_candidates(df_first, df_aeeh)
+
+    df_matched, _, several = lib.match_inscrits(_inscrits({'situation': 'AEEH'}), df_raw)
+
+    assert several == 1
+    assert df_matched['fichier'].tolist() == [2]
+    assert lib.format_output(df_matched).loc[0, 'SEXDOS'] == ''
+
+
+def test_first_file_wins_a_situation_tie():
+    df_first = _first_file(_child(origine='AEEH', SEXDOS='F'))
+    df_raw = lib.build_raw_candidates(df_first, _aeeh_file(_aeeh_child()))
+
+    df_matched, _, _ = lib.match_inscrits(_inscrits({'situation': 'AEEH'}), df_raw)
+
+    assert df_matched['fichier'].tolist() == [1]
+
+
+def test_exact_raw_duplicates_give_one_row():
+    df_first = _first_file(_child(), _child())
+
+    df_output, _, several = _export(df_first, _aeeh_file(), _inscrits({}))
+
+    assert len(df_output) == 1
+    assert several == 0
+
+
+def test_inscrit_not_found_is_returned_with_its_identifiers_only():
+    df_inscrits = _inscrits({'beneficiaire_id': '7', 'inscription_id': '70', 'prenom': 'BRELINOX'})
+
+    df_output, df_unmatched, _ = _export(_first_file(_child()), _aeeh_file(), df_inscrits)
+
+    assert df_output.empty
+    assert list(df_unmatched.columns) == lib.UNMATCHED_COLUMNS
+    assert df_unmatched['beneficiaire_id'].tolist() == ['7']
+    assert df_unmatched['motif'].tolist() == [lib.MOTIF_NOT_FOUND]
+
+
+def test_unparsable_child_birthdate_never_matches():
+    df_raw = lib.build_raw_candidates(_first_file(_child(dtnaienf='')), _aeeh_file())
+
+    assert df_raw.empty
+
+
+def test_output_has_the_requested_columns_sorted_by_codorg_as_a_number():
+    df_first = _first_file(
+        _child(codorg='143', matricule='9990001'),
+        _child(codorg='21', matricule='9990002', prenom='MIVALDOZ'),
+        _child(codorg='7', matricule='9990003', prenom='BRELINOX', origine='AAH'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1'},
+        {'beneficiaire_id': '2', 'prenom': 'MIVALDOZ', 'allocataire_matricule': '9990002'},
+        {'beneficiaire_id': '3', 'prenom': 'BRELINOX', 'allocataire_matricule': '9990003',
+         'situation': 'AAH'},
+    )
+
+    df_output, _, _ = _export(df_first, _aeeh_file(), df_inscrits)
+
+    assert list(df_output.columns) == lib.OUTPUT_COLUMNS
+    assert 'NOM_BENEF' in df_output.columns and 'NOMENF' not in df_output.columns
+    assert df_output['CODORG'].tolist() == ['7', '21', '143']
+
+
+def test_padded_lca_matricule_finds_the_unpadded_aeeh_row():
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883'))
+    df_inscrits = _inscrits({'allocataire_matricule': '0099883', 'situation': 'AEEH'})
+
+    df_output, df_unmatched, _ = _export(_first_file(), df_aeeh, df_inscrits)
+
+    assert df_unmatched.empty
+    assert df_output['MATRICULE'].tolist() == ['99883']
+
+
+def test_inscrit_without_matricule_is_exported_alike():
+    df_first = _first_file(
+        _child(codorg='143', matricule='9990001'),
+        _child(codorg='21', matricule='9990002', prenom='MIVALDOZ'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1'},
+        {'beneficiaire_id': '2', 'prenom': 'MIVALDOZ', 'allocataire_matricule': ''},
+    )
+
+    df_matched_avec, _, _ = lib.match_inscrits(
+        lib.select_cnaf_inscrits(df_inscrits), lib.build_raw_candidates(df_first, _aeeh_file()))
+    df_matched_sans, df_unmatched_sans = _export_sans(
+        df_first, _aeeh_file(), df_inscrits, _lca(beneficiaire_id='2', prenom='MIVALDOZ'))
+    df_output = lib.format_output(pd.concat([df_matched_avec, df_matched_sans]))
+
+    assert df_unmatched_sans.empty
+    assert list(df_output.columns) == lib.OUTPUT_COLUMNS
+    assert df_output[['CODORG', 'MATRICULE', 'PRENOMENF']].values.tolist() == [
+        ['21', '9990002', 'MIVALDOZ'], ['143', '9990001', 'QUORVANE']]
+    assert df_output.loc[0, 'RESPDOS'] == 'VORTAPIX'
+    assert df_output.loc[0, 'DTNAIDOS'] == '14/07/1984'
+
+
+def test_inscrit_without_matricule_not_found_gets_its_verdict_as_motif():
+    df_first = _first_file(
+        _child(matricule='9990001'),
+        _child(matricule='9990002'),
+        _child(matricule='9990003', prenom='BRELINOX'),
+    )
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1', 'allocataire_matricule': ''},
+        {'beneficiaire_id': '2', 'prenom': 'BRELINOX', 'allocataire_matricule': ''},
+        {'beneficiaire_id': '3', 'prenom': 'ZORMIDAL', 'allocataire_matricule': ''},
+        {'beneficiaire_id': '4', 'prenom': 'QUELVANIX', 'allocataire_matricule': ''},
+    )
+
+    df_matched, df_unmatched = _export_sans(
+        df_first, _aeeh_file(), df_inscrits,
+        # two households with the same child and allocataire
+        _lca(beneficiaire_id='1'),
+        # the child is in the CNAF file, under another allocataire
+        _lca(beneficiaire_id='2', prenom='BRELINOX', allocataire_prenom='PLOVERANE'),
+        # the child is in no CNAF file; 4 is missing from the LCA export
+        _lca(beneficiaire_id='3', prenom='ZORMIDAL'),
+    )
+
+    assert df_matched.empty
+    assert list(df_unmatched.columns) == lib.UNMATCHED_COLUMNS
+    assert dict(zip(df_unmatched['beneficiaire_id'], df_unmatched['motif'])) == {
+        '1': 'ambigu', '2': lib.MOTIF_OTHER_ALLOCATAIRE, '3': 'aucun',
+        '4': lib.MOTIF_NOT_IN_FC_EXPORT}
+
+
+def test_inscrit_without_matricule_in_both_files_keeps_the_row_of_its_situation():
+    df_first = _first_file(_child(origine='ARS'))
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='9990001'))
+    df_inscrits = _inscrits({'allocataire_matricule': '', 'situation': 'AEEH'})
+
+    df_matched, _ = _export_sans(df_first, df_aeeh, df_inscrits, _lca(situation='AEEH'))
+
+    # the ARS row scores higher (allocataire birthdate), the situation still wins
+    assert df_matched['fichier'].tolist() == [2]
+    assert df_matched.loc[0, 'ORIGINESELECTION'] == 'AEEH'
+
+
+def test_aah_inscrit_without_matricule_is_found_through_the_allocataire_columns():
+    df_first = _first_file(_child(origine='AAH', nom='KLUMEDOR', prenom='TRASPELINE',
+                                  dtnaienf='14/07/1984', SEXENF='F'))
+    df_inscrits = _inscrits({'allocataire_matricule': '', 'situation': 'AAH'})
+    lca = _lca(situation='AAH', genre='F', nom='VORTAPIX', prenom='TRASPELINE',
+               date_naissance='1984-07-14')
+
+    df_matched, df_unmatched = _export_sans(df_first, _aeeh_file(), df_inscrits, lca)
+
+    assert df_unmatched.empty
+    assert lib.format_output(df_matched).loc[0, 'NOM_BENEF'] == 'KLUMEDOR'
+
+
+def test_child_found_through_the_conjoint_when_the_other_parent_connected():
+    df_inscrits = _inscrits({'allocataire_matricule': ''})
+
+    df_matched, df_unmatched = _export_sans(
+        _first_file(_child()), _aeeh_file(), df_inscrits, _other_parent(), conjoints=[_conjoint()])
+
+    assert df_unmatched.empty
+    assert df_matched['via_conjoint'].tolist() == [True]
+    assert df_matched['MATRICULE'].tolist() == ['9990001']
+    report = lib.via_conjoint_report(lib.select_cnaf_inscrits_sans_matricule(df_inscrits), df_matched)
+    assert list(report.columns) == lib.VIA_CONJOINT_COLUMNS
+    assert report[['id_psp', 'MATRICULE', 'CODORG']].values.tolist() == [['26-ZZZZ-0001', '9990001', '143']]
+
+
+def test_child_found_through_the_connected_parent_is_not_via_conjoint():
+    df_matched, _ = _export_sans(
+        _first_file(_child()), _aeeh_file(), _inscrits({'allocataire_matricule': ''}), _lca(),
+        conjoints=[_conjoint(nom_naissance='VORTAPIX', prenom='ORBELIN', date_naissance='1982-01-01',
+                             qualite='M')])
+
+    assert df_matched['via_conjoint'].tolist() == [False]
+
+
+def test_other_parent_without_known_conjoint_gets_its_own_motif():
+    df_matched, df_unmatched = _export_sans(
+        _first_file(_child()), _aeeh_file(), _inscrits({'allocataire_matricule': ''}), _other_parent())
+
+    assert df_matched.empty
+    assert df_unmatched['motif'].tolist() == [lib.MOTIF_OTHER_ALLOCATAIRE]
+
+
+def test_conjoint_matching_through_its_usage_name_only():
+    conjoint = _conjoint(nom_naissance='PRAVELON', nom_usage='VORTAPIX')
+
+    df_matched, _ = _export_sans(
+        _first_file(_child()), _aeeh_file(), _inscrits({'allocataire_matricule': ''}),
+        _other_parent(), conjoints=[conjoint])
+
+    assert df_matched['via_conjoint'].tolist() == [True]
+
+
+def test_conjoint_with_another_birthdate_than_the_cnaf_allocataire_is_rejected():
+    df_matched, df_unmatched = _export_sans(
+        _first_file(_child()), _aeeh_file(), _inscrits({'allocataire_matricule': ''}),
+        _other_parent(), conjoints=[_conjoint(date_naissance='1990-05-05')])
+
+    assert df_matched.empty
+    assert df_unmatched['motif'].tolist() == [lib.MOTIF_OTHER_ALLOCATAIRE]
+
+
+def test_connected_parent_and_conjoint_reaching_two_households_is_ambiguous():
+    df_first = _first_file(
+        _child(matricule='9990001'),
+        _child(matricule='9990002', PRENOMDOS='ORBELIN', NOMNAIDOS='VORTAPIX', DTNAIDOS='01/01/1982'),
+    )
+
+    df_matched, df_unmatched = _export_sans(
+        df_first, _aeeh_file(), _inscrits({'allocataire_matricule': ''}), _other_parent(),
+        conjoints=[_conjoint()])
+
+    assert df_matched.empty
+    assert df_unmatched['motif'].tolist() == ['ambigu']

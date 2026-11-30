@@ -78,32 +78,44 @@ def _to_iso_date(values: pd.Series) -> pd.Series:
 
 
 def pad_matricules(matricules: pd.Series) -> pd.Series:
-    """Zero-pad numeric matricules to MATRICULE_LENGTH digits (11883 -> 0011883), as LCA stores them."""
+    """Zero-pad numeric matricules to MATRICULE_LENGTH digits (99883 -> 0099883), as LCA stores them."""
     is_numeric = matricules.str.fullmatch(r'\d+')
     return matricules.mask(is_numeric, matricules.str.zfill(MATRICULE_LENGTH))
 
 
-def _shape_cnaf(df: pd.DataFrame, fichier: str) -> pd.DataFrame:
+def _shape_cnaf(df: pd.DataFrame, fichier: str, passthrough: pd.DataFrame | None) -> pd.DataFrame:
+    """CNAF_COLUMNS, plus the passthrough columns (indexed like df) carried as they are."""
     df = partners.normalize_allocataire_qualite(df)[CNAF_COLUMNS].copy()
     df = df.fillna('')
     df['allocataire-matricule'] = pad_matricules(df['allocataire-matricule'])
     df['date_naissance'] = _to_iso_date(df['date_naissance'])
     df['allocataire-date_naissance'] = _to_iso_date(df['allocataire-date_naissance'])
     df['fichier_cnaf'] = fichier
+    if passthrough is not None:
+        df = df.join(passthrough)
     return df[df['allocataire-matricule'] != '']
+
+
+def shape_cnaf_ars(df: pd.DataFrame, passthrough: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The ARS/AAH/AEEH export, already cleaned (cnaf.clean_raw_cnaf)."""
+    return _shape_cnaf(cnaf.map_cnaf_columns(df), 'ars', passthrough)
+
+
+def shape_cnaf_aeeh(df: pd.DataFrame, passthrough: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The 2026-10-06 AEEH export, already stripped."""
+    return _shape_cnaf(cnaf.map_cnaf_columns(df, cnaf.CNAF_COLUMN_MAPPING_10_06_2026),
+                       'aeeh_10_06', passthrough)
 
 
 def load_cnaf_ars(path: str) -> pd.DataFrame:
     """The ARS/AAH/AEEH export, read as clean_cnaf_1_before_qf_batch.ipynb does."""
-    df = cnaf.clean_raw_cnaf(cnaf.read_raw_cnaf_csv(path))
-    return _shape_cnaf(cnaf.map_cnaf_columns(df), 'ars')
+    return shape_cnaf_ars(cnaf.clean_raw_cnaf(cnaf.read_raw_cnaf_csv(path)))
 
 
 def load_cnaf_aeeh(path: str) -> pd.DataFrame:
     """The 2026-10-06 AEEH export, read as 10_06_2026_clean_cnaf_aeeh.ipynb does."""
     df = cnaf.read_raw_cnaf_csv(path, columns=cnaf.CNAF_RAW_COLUMNS_10_06_2026, skiprows=1)
-    df = partners.strip_all_string_columns(df)
-    return _shape_cnaf(cnaf.map_cnaf_columns(df, cnaf.CNAF_COLUMN_MAPPING_10_06_2026), 'aeeh_10_06')
+    return shape_cnaf_aeeh(partners.strip_all_string_columns(df))
 
 
 def load_lca(path: str, avec_courriel: bool = False) -> pd.DataFrame:
@@ -151,11 +163,15 @@ def _comparable(column: str, values: pd.Series) -> pd.Series:
 
 def match(df_lca: pd.DataFrame, df_cnaf: pd.DataFrame) -> pd.DataFrame:
     """Every (LCA, CNAF) pair sharing beneficiary birthdate and nom, with the other identity
-    checks as boolean columns: enfant_ok (criteria 1-3), allocataire_ok (4-5)."""
-    lca = df_lca.assign(cle_nom=partners.normalise_recherche(df_lca['nom']))
+    checks as boolean columns: enfant_ok (criteria 1-3), allocataire_ok (4-5).
+
+    A beneficiary may come on several LCA rows (one per allocataire persona): each row keeps
+    its own pairs."""
+    lca = df_lca.reset_index(drop=True).rename_axis('lca_row').reset_index()
+    lca['cle_nom'] = partners.normalise_recherche(lca['nom'])
     pairs = lca.merge(
         _beneficiary_name_keys(df_cnaf), on=['date_naissance', 'cle_nom'],
-        suffixes=('', '_cnaf')).drop_duplicates(subset=['beneficiaire_id', 'cnaf_row'])
+        suffixes=('', '_cnaf')).drop_duplicates(subset=['lca_row', 'cnaf_row'])
 
     lca_allocataire_nom = partners.normalise_recherche(pairs['allocataire_nom'])
     via_usage = lca_allocataire_nom == partners.normalise_recherche(pairs['allocataire-nom'])

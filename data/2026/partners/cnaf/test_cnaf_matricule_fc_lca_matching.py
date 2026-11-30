@@ -236,8 +236,8 @@ def test_load_cnaf_aeeh_reads_the_raw_export(tmp_path):
 
 
 @pytest.mark.parametrize('raw, expected', [
-    ('11883', '0011883'),
-    ('0011883', '0011883'),
+    ('99883', '0099883'),
+    ('0099883', '0099883'),
     ('7000001', '7000001'),
     ('12345678901', '12345678901'),
     ('A1883', 'A1883'),
@@ -250,9 +250,9 @@ def test_pad_matricules(raw, expected):
 def test_same_household_in_both_files_with_unpadded_aeeh_matricule_is_unique(tmp_path):
     # The main export zero-pads matricules to 7 digits, the 2026-10-06 AEEH export does not
     df_cnaf = pd.concat([
-        poc.load_cnaf_ars(_write_cnaf_ars(tmp_path / 'cnaf.csv', MATRICULE='0011883',
+        poc.load_cnaf_ars(_write_cnaf_ars(tmp_path / 'cnaf.csv', MATRICULE='0099883',
                                           QUALDOS='MR', ORIGINESELECTION='AEEH', DTNAIDOS='')),
-        poc.load_cnaf_aeeh(_write_cnaf_aeeh(tmp_path / 'cnaf_aeeh.csv', matricul='11883',
+        poc.load_cnaf_aeeh(_write_cnaf_aeeh(tmp_path / 'cnaf_aeeh.csv', matricul='99883',
                                             DTNAIDOS='21/07/1984')),
     ], ignore_index=True)
     lca = _lca(allocataire_qualite='M', allocataire_prenom='SOLIVE')
@@ -260,5 +260,22 @@ def test_same_household_in_both_files_with_unpadded_aeeh_matricule_is_unique(tmp
     result, _ = poc.run(pd.DataFrame([lca]), df_cnaf)
 
     assert result.loc[0, 'verdict'] == 'unique'
-    assert result.loc[0, 'matricule'] == '0011883'
+    assert result.loc[0, 'matricule'] == '0099883'
     assert result.loc[0, 'fichier_cnaf'] == 'aeeh_10_06|ars'
+
+
+def test_shape_cnaf_aeeh_carries_the_passthrough_columns_as_they_are():
+    df_raw = pd.DataFrame([{column: '' for column in cnaf.CNAF_RAW_COLUMNS_10_06_2026}
+                           | {'matricul': '99883', 'dtnaienf': '09/03/2014'}])
+
+    df = poc.shape_cnaf_aeeh(df_raw, passthrough=pd.DataFrame({'MATRICULE': ['99883']}))
+
+    assert df.iloc[0]['allocataire-matricule'] == '0099883'
+    assert df.iloc[0]['MATRICULE'] == '99883'
+
+
+def test_several_lca_rows_of_one_beneficiary_keep_their_own_pairs():
+    pairs = poc.match(pd.DataFrame([_lca(), _lca(allocataire_prenom='ORBELIN')]),
+                      pd.DataFrame([_cnaf()]))
+
+    assert pairs['allocataire_ok'].tolist() == [True, False]
