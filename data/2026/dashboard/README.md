@@ -76,16 +76,25 @@ TDB_DROP_DIR=/tmp/stats ./run_dashboard.sh --dry-run
 
 ## Accès à la page
 
-La page n'a pas de login : elle n'est servie qu'à l'URL `/tableau-de-bord/<clé>`, où la clé est
-la variable `DASHBOARD_URL_KEY` de l'application Scalingo du site. Toute autre URL répond 404,
-`/tableau-de-bord` seul compris, et sans clé valide la page est fermée. Quiconque détient l'URL
-voit les chiffres : on ne la diffuse qu'à des destinataires nommés, et on ne l'écrit jamais dans
-ce dépôt, qui est public.
+Les pages n'ont pas de login : chacune n'est servie qu'à son URL, qui contient sa clé, une
+variable de l'application Scalingo du site.
 
-Pour changer la clé, à chaque campagne ou dès qu'elle a circulé au-delà de ses destinataires :
+| URL | Variable | Version |
+| --- | --- | --- |
+| `/tableau-de-bord/<clé>` | `DASHBOARD_URL_KEY` | Les chiffres tels que comptés dans la base LCA. |
+| `/tableau-de-bord-public/<clé>` | `DASHBOARD_THEORETICAL_URL_KEY` | Situations et organismes rapportés au public éligible théorique, AEEH et QF fusionnés ; ailleurs, plus de public éligible ni de taux de recours. |
+
+Les effectifs théoriques sont des constantes de
+[site/src/app/tableau-de-bord/theorique.ts](../../../site/src/app/tableau-de-bord/theorique.ts).
+
+Toute autre URL répond 404, `/tableau-de-bord` seul compris, comme la clé d'une page sur le
+chemin de l'autre. Sans clé valide, la page est fermée. Les deux clés doivent différer, sinon la
+page du public théorique reste fermée. 
+
+Pour changer une clé, à chaque campagne ou dès qu'elle a circulé au-delà de ses destinataires :
 
 1. en générer une : `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` ;
-2. la poser dans `DASHBOARD_URL_KEY` (dashboard Scalingo, ou `scalingo env-set`) ;
+2. la poser dans sa variable (dashboard Scalingo, ou `scalingo env-set`) ;
 3. redémarrer l'application, sans rebuild : la clé est lue à l'exécution ;
 4. envoyer la nouvelle URL aux destinataires. L'ancienne répond 404.
 
