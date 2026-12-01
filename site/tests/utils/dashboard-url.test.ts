@@ -9,6 +9,12 @@ describe('maskDashboardKey', () => {
     );
   });
 
+  it('masks the key of the theoretical dashboard', () => {
+    expect(maskDashboardKey(`https://example.test/tableau-de-bord-public/${KEY}#detail`)).toBe(
+      'https://example.test/tableau-de-bord-public/***#detail',
+    );
+  });
+
   it('leaves the other URLs alone', () => {
     expect(maskDashboardKey('https://example.test/v2/accueil')).toBe(
       'https://example.test/v2/accueil',
@@ -21,6 +27,9 @@ describe('DASHBOARD_URL_PATTERN', () => {
     ['/tableau-de-bord', true],
     [`/tableau-de-bord/${KEY}`, true],
     ['/tableau-de-bordx', false],
+    ['/tableau-de-bord-public', true],
+    [`/tableau-de-bord-public/${KEY}`, true],
+    ['/tableau-de-bord-publicx', false],
     ['/v2/accueil', false],
   ])('%s → %s', (path, expected) => {
     expect(DASHBOARD_URL_PATTERN.test(path)).toBe(expected);

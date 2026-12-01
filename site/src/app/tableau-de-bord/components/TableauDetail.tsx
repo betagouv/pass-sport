@@ -1,3 +1,4 @@
+import type { DashboardView } from '@/app/services/dashboard-access';
 import { formaterNombre, formaterPourcent, type LigneTableau, type Tableau, TOTAL } from '../model';
 import styles from './graphiques.module.scss';
 
@@ -5,12 +6,15 @@ type Colonne = {
   titre: string;
   valeur: (ligne: LigneTableau) => string;
   numerique?: boolean;
+  // Meaningless without an eligible public: the public éligible itself and the rates over it.
+  surEligibles?: boolean;
 };
 
 const eligibles = (titre: string): Colonne => ({
   titre,
   valeur: (l) => formaterNombre(l.eligibles),
   numerique: true,
+  surEligibles: true,
 });
 const codesActives: Colonne = {
   titre: 'Codes activés',
@@ -28,11 +32,13 @@ const tauxRecours: Colonne = {
   titre: 'Taux de recours',
   valeur: (l) => formaterPourcent(l.tauxRecours),
   numerique: true,
+  surEligibles: true,
 };
 const partEligibles: Colonne = {
   titre: 'Part des éligibles',
   valeur: (l) => formaterPourcent(l.partEligibles),
   numerique: true,
+  surEligibles: true,
 };
 const partActives = (titre: string): Colonne => ({
   titre,
@@ -113,16 +119,32 @@ const COLONNES: Record<Tableau, Colonne[]> = {
   ],
 };
 
+// The theoretical eligible public only exists by situation and organisme.
+const AVEC_ELIGIBLES_THEORIQUES: Tableau[] = ['situation', 'organisme'];
+
+const colonnesDeLaVue = (tableau: Tableau, vue: DashboardView): Colonne[] => {
+  if (vue === 'base') {
+    return COLONNES[tableau];
+  }
+  if (!AVEC_ELIGIBLES_THEORIQUES.includes(tableau)) {
+    return COLONNES[tableau].filter((c) => !c.surEligibles);
+  }
+  return COLONNES[tableau].map((c) =>
+    c.titre === 'Public éligible' ? { ...c, titre: 'Public éligible théorique' } : c,
+  );
+};
+
 type Props = {
   tableau: Tableau;
+  vue: DashboardView;
   // « au 29 septembre 2026 », « de la semaine du 22 au 28 septembre 2026 ».
   periode: string;
   titreActivations: string;
   lignes: LigneTableau[];
 };
 
-export default function TableauDetail({ tableau, periode, titreActivations, lignes }: Props) {
-  const colonnes = COLONNES[tableau].map((c) =>
+export default function TableauDetail({ tableau, vue, periode, titreActivations, lignes }: Props) {
+  const colonnes = colonnesDeLaVue(tableau, vue).map((c) =>
     c.titre === ACTIVATIONS ? { ...c, titre: titreActivations } : c,
   );
   // The libelle cell heads its row.
