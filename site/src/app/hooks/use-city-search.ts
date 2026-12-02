@@ -9,36 +9,37 @@ export function useCitySearch(
   inputValue: string,
   { includeDistricts, includeFormer = false, excludeDistrictParents = false }: CommuneSearchOptions,
 ) {
-  const debouncedInputValue = useDebounce(inputValue, CITY_SEARCH_DEBOUNCE_MS);
-  const [searchResult, setSearchResult] = useState<{ inputValue: string; cities: City[] }>({
-    inputValue: '',
+  const query = inputValue.trim();
+  const debouncedQuery = useDebounce(query, CITY_SEARCH_DEBOUNCE_MS);
+  const [searchResult, setSearchResult] = useState<{ query: string; cities: City[] }>({
+    query: '',
     cities: [],
   });
 
   useEffect(() => {
-    if (!debouncedInputValue) {
+    if (!debouncedQuery) {
       return;
     }
 
     let isStale = false;
 
-    getFranceCitiesByName(debouncedInputValue, {
+    getFranceCitiesByName(debouncedQuery, {
       includeDistricts,
       includeFormer,
       excludeDistrictParents,
     }).then((cities) => {
       if (!isStale) {
-        setSearchResult({ inputValue: debouncedInputValue, cities });
+        setSearchResult({ query: debouncedQuery, cities });
       }
     });
 
     return () => {
       isStale = true;
     };
-  }, [debouncedInputValue, includeDistricts, includeFormer, excludeDistrictParents]);
+  }, [debouncedQuery, includeDistricts, includeFormer, excludeDistrictParents]);
 
   return {
-    cities: searchResult.inputValue === debouncedInputValue ? searchResult.cities : [],
-    isSearching: inputValue !== '' && searchResult.inputValue !== inputValue,
+    cities: searchResult.query === debouncedQuery ? searchResult.cities : [],
+    isSearching: query !== '' && searchResult.query !== query,
   };
 }
