@@ -20,20 +20,25 @@ export const NAVIGATION_ITEM_MAP: { [key: string]: string } = {
   '/v2/test-eligibilite': 'Demande du code pass Sport',
   '/v2/test-eligibilite/hors-france-connect': 'Demander mon pass Sport',
   '/tableau-de-bord': 'Tableau de bord',
+  '/tableau-de-bord-public': 'Tableau de bord',
 };
 
 const CLUB_DETAILS_ROUTE_PREFIX = '/v2/trouver-un-club/';
 
 export default function PassSportBreadcrumbStandard() {
   // The dashboard segment is its access key: never display it.
-  const paths = usePathname()?.replace(/^\/tableau-de-bord\/.*/, '/tableau-de-bord');
+  const paths = usePathname()?.replace(/^(\/tableau-de-bord(?:-public)?)\/.*/, '$1');
 
   const internalRoutes = ['/', '/v2/accueil'].filter((route): route is string => route !== null);
 
   const notFound = useIsNotFound({
     internalRoutes,
     navigationItemsMap: Object.keys(NAVIGATION_ITEM_MAP),
-    dynamicRoutePrefixes: [CLUB_DETAILS_ROUTE_PREFIX, '/tableau-de-bord/'],
+    dynamicRoutePrefixes: [
+      CLUB_DETAILS_ROUTE_PREFIX,
+      '/tableau-de-bord/',
+      '/tableau-de-bord-public/',
+    ],
   });
 
   if (!paths || internalRoutes.includes(paths) || notFound) {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isPasSportClosed } from '@/utils/date';
 import { CODES_OBTAINABLE, FC_ENABLED_FOR_DEBUGGING } from '@/app/constants/env';
-import { DASHBOARD_PATH, isDashboardKey } from '@/app/services/dashboard-access';
+import { DASHBOARDS, type DashboardView, isDashboardKey } from '@/app/services/dashboard-access';
 
 // /api/eligibility-test/ used to sit behind a shared secret. It bought nothing: the form
 // is a public page, so whatever calls that route on its behalf is reachable by anyone too —
@@ -72,9 +72,13 @@ export function proxy(request: NextRequest) {
   }
 
   const { pathname } = request.nextUrl;
-  if (pathname === DASHBOARD_PATH || pathname.startsWith(`${DASHBOARD_PATH}/`)) {
-    const segments = pathname.slice(DASHBOARD_PATH.length + 1).split('/');
-    if (segments.length !== 1 || !isDashboardKey(segments[0])) {
+  const dashboard = (Object.keys(DASHBOARDS) as DashboardView[]).find(
+    (view) =>
+      pathname === DASHBOARDS[view].path || pathname.startsWith(`${DASHBOARDS[view].path}/`),
+  );
+  if (dashboard) {
+    const segments = pathname.slice(DASHBOARDS[dashboard].path.length + 1).split('/');
+    if (segments.length !== 1 || !isDashboardKey(dashboard, segments[0])) {
       return notFound();
     }
     // The URL is the secret: never hand it over as a Referer, nor let a cache or an archive keep it.

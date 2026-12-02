@@ -7,6 +7,8 @@ if (!!process.env.NEXT_PUBLIC_SENTRY_DSN) {
     environment: process.env.NEXT_PUBLIC_ENV,
     // FranceConnect identities transit this app; never let Sentry attach them.
     sendDefaultPii: false,
+    // Safari masks the URLs of scripts injected by browser extensions.
+    denyUrls: [/^webkit-masked-url:\/\//],
   });
 
   console.info('[pass-sport-app] Sentry initialized for ' + process.env.NEXT_PUBLIC_ENV);

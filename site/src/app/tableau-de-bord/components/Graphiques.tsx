@@ -352,13 +352,22 @@ type PropsBarres = {
   barres: Barre[];
   couleur: string;
   format: (v: number) => string;
+  eligiblesTheoriques?: boolean;
 };
 
 // One gauge per modality: the outlined track is the eligible public, the filled bar inside it
 // the activated codes. Outline versus fill tells the two apart without colour (RGAA 3.1), and
 // both carry the bar's colour, at least 3:1 against white (RGAA 3.3). Long place names stay
 // readable horizontally, and each gauge is labelled, so no value axis is needed.
-export const Barres = ({ id, titre, resume, barres, couleur, format }: PropsBarres) => {
+export const Barres = ({
+  id,
+  titre,
+  resume,
+  barres,
+  couleur,
+  format,
+  eligiblesTheoriques = false,
+}: PropsBarres) => {
   const max = Math.max(0, ...barres.map((b) => Math.max(b.valeur, b.eligibles ?? 0)));
   const hauteur = MARGE.haut + barres.length * BARRE.pas + 8;
   const plusLong = Math.max(0, ...barres.map((b) => b.libelle.length));
@@ -368,6 +377,9 @@ export const Barres = ({ id, titre, resume, barres, couleur, format }: PropsBarr
   const e = BARRE.epaisseur;
   // Federations have no eligibles: plain bars then, with no key to explain the gauge.
   const avecEligibles = barres.some((b) => b.eligibles !== null);
+  const [legende, infobulle] = eligiblesTheoriques
+    ? ['Public éligible théorique', 'éligibles théoriques']
+    : ['Public éligible', 'éligibles'];
 
   return (
     <figure className={styles.figure} role="figure" aria-label={titre}>
@@ -378,7 +390,7 @@ export const Barres = ({ id, titre, resume, barres, couleur, format }: PropsBarr
             <svg width="24" height="12" focusable="false">
               <rect x="0.5" y="0.5" width="23" height="11" rx="2" fill="white" stroke={couleur} />
             </svg>
-            Public éligible
+            {legende}
           </li>
           <li>
             <svg width="24" height="12" focusable="false">
@@ -438,7 +450,7 @@ export const Barres = ({ id, titre, resume, barres, couleur, format }: PropsBarr
                   <title>
                     {b.eligibles === null
                       ? `${b.libelle} : ${format(b.valeur)} codes activés`
-                      : `${b.libelle} : ${format(b.valeur)} codes activés sur ${format(b.eligibles)} éligibles`}
+                      : `${b.libelle} : ${format(b.valeur)} codes activés sur ${format(b.eligibles)} ${infobulle}`}
                   </title>
                 </rect>
               </g>
