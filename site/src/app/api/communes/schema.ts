@@ -6,7 +6,7 @@ const booleanParam = z
   .transform((value) => value === 'true');
 
 export const communesSearchQuerySchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: z.string().trim().max(100),
   postalCode: z
     .string()
     .regex(/^\d{5}$/)
