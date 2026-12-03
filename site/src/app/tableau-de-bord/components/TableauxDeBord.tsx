@@ -31,7 +31,14 @@ import {
 } from '../model';
 import { Barres, Colonnes, Courbes, DonneesGraphique } from './Graphiques';
 import TableauDetail, { TITRES } from './TableauDetail';
-import { AEEH_QF, lignesTheoriques, TOTAL_THEORIQUE } from '../theorique';
+import {
+  AEEH_QF,
+  AGE_MAX,
+  AGE_MIN,
+  lignesTheoriques,
+  NON_RENSEIGNE,
+  TOTAL_THEORIQUE,
+} from '../theorique';
 import styles from '../style.module.scss';
 
 // The exercice the LCA export is fixed to (specs/dashboard/).
@@ -371,6 +378,8 @@ export default async function TableauxDeBord({ vue, searchParams }: Props) {
             <strong>Âge</strong> : celui atteint au 31 décembre {CAMPAGNE}, en années révolues,
             comme dans les critères d&apos;éligibilité : {CAMPAGNE} moins l&apos;année de naissance,
             quelle que soit la date d&apos;anniversaire.
+            {theorique &&
+              ` Les âges en dehors de ${AGE_MIN} à ${AGE_MAX} ans sont comptés dans « ${NON_RENSEIGNE} ».`}
           </li>
           <li>
             <strong>Semaine par semaine</strong> : les cumuls, les taux et les parts sont ceux du

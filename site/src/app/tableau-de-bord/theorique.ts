@@ -17,29 +17,67 @@ export const TOTAL_THEORIQUE = 3_605_912;
 
 const SANS_ELIGIBLES: Tableau[] = ['genre', 'age', 'region', 'departement'];
 
+// Ages outside the scheme's range are counted as unknown.
+export const AGE_MIN = 6;
+export const AGE_MAX = 30;
+export const NON_RENSEIGNE = 'Non renseigné';
+
+const ageHorsTranche = (ligne: LigneTableau) => {
+  if (ligne.tableau !== 'age') {
+    return false;
+  }
+  const age = Number.parseInt(ligne.libelle, 10);
+  return !Number.isNaN(age) && (age < AGE_MIN || age > AGE_MAX);
+};
+
 const pourcent = (valeur: number, base: number | null): number | null =>
   base ? (100 * valeur) / base : null;
 
-const fusionnerAeehQf = (lignes: LigneTableau[]): LigneTableau[] => {
-  const aFusionner = (l: LigneTableau) =>
-    l.tableau === 'situation' && FUSIONNEES.includes(l.libelle);
+// The rows merged into one, inserted at the given index among the remaining rows.
+const fusionner = (
+  lignes: LigneTableau[],
+  aFusionner: (l: LigneTableau) => boolean,
+  libelle: string,
+  position: (autres: LigneTableau[]) => number,
+): LigneTableau[] => {
   const fusionnees = lignes.filter(aFusionner);
   if (fusionnees.length === 0) {
     return lignes;
   }
+  const { tableau } = fusionnees[0];
+  const autres = lignes.filter((l) => !aFusionner(l));
+  const total = autres.find((l) => l.tableau === tableau && l.libelle === TOTAL);
   const codesActives = fusionnees.reduce((s, l) => s + l.codesActives, 0);
-  const total = lignes.find((l) => l.tableau === 'situation' && l.libelle === TOTAL);
   const fusion: LigneTableau = {
     ...fusionnees[0],
     code: null,
-    libelle: AEEH_QF,
+    libelle,
     codesActives,
     codesActivesPeriode: fusionnees.reduce((s, l) => s + l.codesActivesPeriode, 0),
     partActives: pourcent(codesActives, total?.codesActives ?? null),
   };
-  const position = lignes.findIndex(aFusionner);
-  const autres = lignes.filter((l) => !aFusionner(l));
-  return [...autres.slice(0, position), fusion, ...autres.slice(position)];
+  const i = position(autres);
+  return [...autres.slice(0, i), fusion, ...autres.slice(i)];
+};
+
+const fusionnerAeehQf = (lignes: LigneTableau[]): LigneTableau[] => {
+  const aFusionner = (l: LigneTableau) =>
+    l.tableau === 'situation' && FUSIONNEES.includes(l.libelle);
+  const premiere = lignes.findIndex(aFusionner);
+  return fusionner(lignes, aFusionner, AEEH_QF, () => premiere);
+};
+
+const regrouperAgesHorsTranche = (lignes: LigneTableau[]): LigneTableau[] => {
+  if (!lignes.some(ageHorsTranche)) {
+    return lignes;
+  }
+  const aRegrouper = (l: LigneTableau) =>
+    ageHorsTranche(l) || (l.tableau === 'age' && l.libelle === NON_RENSEIGNE);
+  const avantLeTotal = (autres: LigneTableau[]) => {
+    const total = autres.findIndex((l) => l.tableau === 'age' && l.libelle === TOTAL);
+    return total === -1 ? autres.length : total;
+  };
+  return fusionner(lignes, aRegrouper, NON_RENSEIGNE, avantLeTotal);
 };
 
 const avecEligiblesTheoriques = (ligne: LigneTableau, theoriques: Record<string, number>) => {
@@ -54,7 +92,7 @@ const avecEligiblesTheoriques = (ligne: LigneTableau, theoriques: Record<string,
 
 // The rows of every dashboard over a period (from lignesDeLaPeriode), as the second view shows them.
 export const lignesTheoriques = (lignes: LigneTableau[]): LigneTableau[] =>
-  fusionnerAeehQf(lignes).map((ligne) => {
+  regrouperAgesHorsTranche(fusionnerAeehQf(lignes)).map((ligne) => {
     if (ligne.tableau === 'situation' || ligne.tableau === 'organisme') {
       return avecEligiblesTheoriques(ligne, ELIGIBLES_THEORIQUES[ligne.tableau]);
     }

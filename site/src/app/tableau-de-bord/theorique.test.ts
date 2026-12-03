@@ -1,5 +1,13 @@
 import { barresDuTableau, type LigneTableau } from './model';
-import { AEEH_QF, ELIGIBLES_THEORIQUES, lignesTheoriques, TOTAL_THEORIQUE } from './theorique';
+import {
+  AEEH_QF,
+  AGE_MAX,
+  AGE_MIN,
+  ELIGIBLES_THEORIQUES,
+  lignesTheoriques,
+  NON_RENSEIGNE,
+  TOTAL_THEORIQUE,
+} from './theorique';
 
 const ligne = (
   tableau: LigneTableau['tableau'],
@@ -121,6 +129,39 @@ describe('lignesTheoriques', () => {
       ]);
     },
   );
+
+  it(`counts the ages outside ${AGE_MIN} to ${AGE_MAX} as unknown, before the Total`, () => {
+    const lignes = lignesTheoriques([
+      ligne('age', '0 ans', 1, 1),
+      ligne('age', '5 ans', 2),
+      ligne('age', '6 ans', 30),
+      ligne('age', '30 ans', 50),
+      ligne('age', '31 ans', 3),
+      ligne('age', NON_RENSEIGNE, 14, 2),
+      ligne('age', 'Total', 100, 3),
+    ]);
+
+    expect(lignes.map((l) => l.libelle)).toEqual(['6 ans', '30 ans', NON_RENSEIGNE, 'Total']);
+    expect(lignes[2]).toMatchObject({ codesActives: 20, codesActivesPeriode: 3, partActives: 20 });
+    expect(lignes[3]).toMatchObject({ codesActives: 100, partActives: 20 });
+  });
+
+  it('adds an unknown age row when the export has none', () => {
+    const lignes = lignesTheoriques([
+      ligne('age', '6 ans', 90),
+      ligne('age', '35 ans', 10),
+      ligne('age', 'Total', 100),
+    ]);
+
+    expect(lignes.map((l) => l.libelle)).toEqual(['6 ans', NON_RENSEIGNE, 'Total']);
+    expect(lignes[1]).toMatchObject({ codesActives: 10, partActives: 10 });
+  });
+
+  it('leaves the ages untouched when none is outside the range', () => {
+    const lignes = [ligne('age', '6 ans', 90), ligne('age', 'Total', 90)];
+
+    expect(lignesTheoriques(lignes).map((l) => l.partActives)).toEqual([20, 20]);
+  });
 
   it('leaves the federations untouched', () => {
     const federation = ligne('federation', 'Football', 12);
