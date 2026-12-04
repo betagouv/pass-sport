@@ -6,7 +6,8 @@ type Colonne = {
   titre: string;
   valeur: (ligne: LigneTableau) => string;
   numerique?: boolean;
-  large?: boolean;
+  // Long labels wrap in a narrower column, leaving room for the figures.
+  multiligne?: boolean;
   // Meaningless without an eligible public: the public éligible itself and the rates over it.
   surEligibles?: boolean;
 };
@@ -96,9 +97,8 @@ const COLONNES: Record<Tableau, Colonne[]> = {
     partActives('Part des codes activés'),
   ],
   federation: [
-    libelle('Fédération'),
-    // Long federation names would squeeze it.
-    { ...codesActives, large: true },
+    { ...libelle('Fédération'), multiligne: true },
+    codesActives,
     activations,
     partActives('Poids dans le dispositif'),
   ],
@@ -125,7 +125,9 @@ const COLONNES: Record<Tableau, Colonne[]> = {
 const AVEC_ELIGIBLES_THEORIQUES: Tableau[] = ['situation', 'organisme'];
 
 const classe = (c: Colonne): string | undefined =>
-  [c.numerique && styles.nombre, c.large && styles.large].filter(Boolean).join(' ') || undefined;
+  [c.numerique && styles.nombre, c.multiligne && `fr-cell--multiline ${styles.multiligne}`]
+    .filter(Boolean)
+    .join(' ') || undefined;
 
 const colonnesDeLaVue = (tableau: Tableau, vue: DashboardView): Colonne[] => {
   if (vue === 'base') {
@@ -179,7 +181,7 @@ export default function TableauDetail({ tableau, vue, periode, titreActivations,
                     <tr key={ligne.libelle}>
                       {colonnes.map((c, n) =>
                         n === enTete ? (
-                          <th key={c.titre} scope="row">
+                          <th key={c.titre} scope="row" className={classe(c)}>
                             {estTotal ? <strong>{c.valeur(ligne)}</strong> : c.valeur(ligne)}
                           </th>
                         ) : (
