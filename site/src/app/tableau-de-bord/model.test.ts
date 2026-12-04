@@ -12,6 +12,7 @@ import {
   formaterPourcent,
   graduations,
   indexEchelonnes,
+  lignesClassees,
   lignesDeLaPeriode,
   lundi,
   periodes,
@@ -269,6 +270,46 @@ describe('barresDuTableau', () => {
       'Finistère',
       'Non renseigné',
     ]);
+  });
+});
+
+describe('lignesClassees', () => {
+  const ligne = (
+    tableau: LigneTableau['tableau'],
+    libelle: string,
+    codesActives: number,
+  ): LigneTableau => ({
+    tableau,
+    code: null,
+    libelle,
+    eligibles: null,
+    codesActives,
+    codesActivesPeriode: 0,
+    tauxRecours: null,
+    partEligibles: null,
+    partActives: null,
+  });
+
+  it('ranks federations by activated codes, unresolved last, the Total in place', () => {
+    const lignes = [
+      ligne('federation', 'Total', 40),
+      ligne('federation', 'Fédération de bralo', 4),
+      ligne('federation', 'Non identifié', 20),
+      ligne('federation', 'Fédération de tulin', 16),
+    ];
+
+    expect(lignesClassees(lignes, 'federation').map((l) => l.libelle)).toEqual([
+      'Total',
+      'Fédération de tulin',
+      'Fédération de bralo',
+      'Non identifié',
+    ]);
+  });
+
+  it('keeps the order of other dashboards', () => {
+    const lignes = [ligne('departement', 'Finistère', 3), ligne('departement', 'Morbihan', 8)];
+
+    expect(lignesClassees(lignes, 'departement')).toEqual(lignes);
   });
 });
 
