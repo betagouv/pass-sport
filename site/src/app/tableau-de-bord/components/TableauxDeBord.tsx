@@ -24,6 +24,7 @@ import {
   formaterPeriode,
   formaterPourcent,
   joursDesSeries,
+  lignesClassees,
   lignesDeLaPeriode,
   periodes,
   seriesParModalite,
@@ -294,7 +295,10 @@ export default async function TableauxDeBord({ vue, searchParams }: Props) {
       <section aria-labelledby="detail">
         <h2 id="detail">Détail {libellePeriode}</h2>
         {TABLEAUX.map((tableau) => {
-          const duTableau = detail.filter((l) => l.tableau === tableau);
+          const duTableau = lignesClassees(
+            detail.filter((l) => l.tableau === tableau),
+            tableau,
+          );
           const barres = barresDuTableau(detail, tableau);
           const avecEligibles = barres.some((b) => b.eligibles !== null);
           const au = `au ${formaterJour(periode.fin)}`;

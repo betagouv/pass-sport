@@ -6,6 +6,7 @@ type Colonne = {
   titre: string;
   valeur: (ligne: LigneTableau) => string;
   numerique?: boolean;
+  large?: boolean;
   // Meaningless without an eligible public: the public éligible itself and the rates over it.
   surEligibles?: boolean;
 };
@@ -96,7 +97,8 @@ const COLONNES: Record<Tableau, Colonne[]> = {
   ],
   federation: [
     libelle('Fédération'),
-    codesActives,
+    // Long federation names would squeeze it.
+    { ...codesActives, large: true },
     activations,
     partActives('Poids dans le dispositif'),
   ],
@@ -121,6 +123,9 @@ const COLONNES: Record<Tableau, Colonne[]> = {
 
 // The theoretical eligible public only exists by situation and organisme.
 const AVEC_ELIGIBLES_THEORIQUES: Tableau[] = ['situation', 'organisme'];
+
+const classe = (c: Colonne): string | undefined =>
+  [c.numerique && styles.nombre, c.large && styles.large].filter(Boolean).join(' ') || undefined;
 
 const colonnesDeLaVue = (tableau: Tableau, vue: DashboardView): Colonne[] => {
   if (vue === 'base') {
@@ -161,11 +166,7 @@ export default function TableauDetail({ tableau, vue, periode, titreActivations,
               <thead>
                 <tr>
                   {colonnes.map((c) => (
-                    <th
-                      key={c.titre}
-                      scope="col"
-                      className={c.numerique ? styles.nombre : undefined}
-                    >
+                    <th key={c.titre} scope="col" className={classe(c)}>
                       {c.titre}
                     </th>
                   ))}
@@ -182,7 +183,7 @@ export default function TableauDetail({ tableau, vue, periode, titreActivations,
                             {estTotal ? <strong>{c.valeur(ligne)}</strong> : c.valeur(ligne)}
                           </th>
                         ) : (
-                          <td key={c.titre} className={c.numerique ? styles.nombre : undefined}>
+                          <td key={c.titre} className={classe(c)}>
                             {estTotal ? <strong>{c.valeur(ligne)}</strong> : c.valeur(ligne)}
                           </td>
                         ),

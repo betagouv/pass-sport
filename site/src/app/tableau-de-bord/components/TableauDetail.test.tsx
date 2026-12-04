@@ -66,4 +66,21 @@ describe('TableauDetail', () => {
       'Poids dans le dispositif',
     ]);
   });
+
+  it('widens the activated codes column of federations only', () => {
+    const { unmount } = render(
+      <TableauDetail
+        tableau="federation"
+        vue="theoretical"
+        periode="au 29 septembre 2026"
+        titreActivations="Codes activés du jour"
+        lignes={[]}
+      />,
+    );
+    expect(screen.getByRole('columnheader', { name: 'Codes activés' })).toHaveClass('large');
+    unmount();
+
+    enTetes('region', 'theoretical');
+    expect(screen.getByRole('columnheader', { name: 'Codes activés' })).not.toHaveClass('large');
+  });
 });

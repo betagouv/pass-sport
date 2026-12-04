@@ -264,6 +264,19 @@ export const barresDuTableau = (lignes: LigneTableau[], tableau: Tableau): Barre
   return [...barres].sort((a, b) => rang(a) - rang(b) || b.valeur - a.valeur);
 };
 
+// Federations are ranked by activated codes, as in their chart; the Total keeps its place.
+export const lignesClassees = (lignes: LigneTableau[], tableau: Tableau): LigneTableau[] => {
+  if (tableau !== 'federation') {
+    return lignes;
+  }
+  const rang = (l: LigneTableau) => EN_FIN.indexOf(l.libelle);
+  const autres = lignes
+    .filter((l) => l.libelle !== TOTAL)
+    .sort((a, b) => rang(a) - rang(b) || b.codesActives - a.codesActives);
+  let i = 0;
+  return lignes.map((l) => (l.libelle === TOTAL ? l : autres[i++]));
+};
+
 const nombre = new Intl.NumberFormat('fr-FR');
 const pourcent = new Intl.NumberFormat('fr-FR', {
   minimumFractionDigits: 2,
