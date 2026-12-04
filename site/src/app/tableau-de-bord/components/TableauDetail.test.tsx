@@ -67,7 +67,7 @@ describe('TableauDetail', () => {
     ]);
   });
 
-  it('widens the activated codes column of federations only', () => {
+  it('lets federation names wrap in a narrower column, and no other label', () => {
     const { unmount } = render(
       <TableauDetail
         tableau="federation"
@@ -77,10 +77,15 @@ describe('TableauDetail', () => {
         lignes={[]}
       />,
     );
-    expect(screen.getByRole('columnheader', { name: 'Codes activés' })).toHaveClass('large');
+    expect(screen.getByRole('columnheader', { name: 'Fédération' })).toHaveClass(
+      'fr-cell--multiline',
+      'multiligne',
+    );
     unmount();
 
     enTetes('region', 'theoretical');
-    expect(screen.getByRole('columnheader', { name: 'Codes activés' })).not.toHaveClass('large');
+    expect(screen.getByRole('columnheader', { name: 'Région' })).not.toHaveClass(
+      'fr-cell--multiline',
+    );
   });
 });
