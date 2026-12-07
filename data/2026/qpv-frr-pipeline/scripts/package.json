@@ -1,0 +1,18 @@
+{
+  "scripts": {
+    "traitement": "bash ./traitement.sh",
+    "start": "cat ../adresses_2026_202612070943.csv | addok-geocode --bucket 1000 --semi --columns voie,code_postal,commune --service \"http://localhost:7878\" --encoding utf8 --semicolon > geocoded-addresses-2026-12-31.csv",
+    "test": "cat ../short_adresse_des_beneficiaires_2026.csv | addok-geocode --bucket 1000 --semi --columns voie,code_postal,commune --service \"http://localhost:7878\" --encoding utf8 --semicolon > my-geocoded-addresses.csv",
+    "import:qpv": "ogr2ogr -f PostgreSQL PG:\"host=localhost port=9000 dbname=postgres user=gis password=password\" ../latest-qpv/geojson/QP2024_France_Hexagonale_Outre_Mer_WGS84.geojson -nln qpv -nlt MULTIPOLYGON -t_srs EPSG:4326 -makevalid -append --config OGR_TRUNCATE YES",
+    "import:frr": "ogr2ogr -f PostgreSQL PG:\"host=localhost port=9000 dbname=postgres user=gis password=password\" ../latest-frr/frr-2026.xlsx Data -oo HEADERS=DISABLE -oo FIELD_TYPES=STRING -nln frr_brut -overwrite && PGPASSWORD=password psql -h localhost -p 9000 -U gis -d postgres -v ON_ERROR_STOP=1 -f ../sql/import-frr.sql",
+    "import:all": "pnpm import:qpv && pnpm import:frr",
+    "import:adresse": "PGPASSWORD=password psql -h localhost -p 9000 -U gis -d postgres -v ON_ERROR_STOP=1 -f ../sql/import-adresse.sql < geocoded-addresses-2026-12-31.csv",
+    "update:qpv": "PGPASSWORD=password psql -h localhost -p 9000 -U gis -d postgres -v ON_ERROR_STOP=1 -f ../sql/update-qpv.sql",
+    "update:zrr": "PGPASSWORD=password psql -h localhost -p 9000 -U gis -d postgres -v ON_ERROR_STOP=1 -f ../sql/update-zrr.sql",
+    "update:all": "pnpm update:qpv && pnpm update:zrr",
+    "export:qpv-zrr": "PGPASSWORD=password psql -h localhost -p 9000 -U gis -d postgres -v ON_ERROR_STOP=1 -q -f ../sql/export-qpv-zrr.sql > ../csv/qpv-zrr-to-inject-${HORODATAGE:-$(date +%Y%m%d-%H%M%S)}.csv"
+  },
+  "dependencies": {
+    "addok-geocode-stream": "^0.26.0"
+  }
+}

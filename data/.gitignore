@@ -22,6 +22,15 @@
 !2026/partners/cnaf/cnaf_matricule_fc_lca_matching_export.sql
 !2026/partners/cnaf/cnaf_conjoints_fc_export.sql
 !2026/partners/v_pays_territoire_2026.csv
+!2026/qpv-frr-pipeline/sql/bilan.sql
+!2026/qpv-frr-pipeline/sql/export-qpv-zrr.sql
+!2026/qpv-frr-pipeline/sql/import-adresse.sql
+!2026/qpv-frr-pipeline/sql/import-frr.sql
+!2026/qpv-frr-pipeline/sql/import-updated-qpv-frr.sql
+!2026/qpv-frr-pipeline/sql/init.sql
+!2026/qpv-frr-pipeline/sql/prod-export-adresses.sql
+!2026/qpv-frr-pipeline/sql/update-qpv.sql
+!2026/qpv-frr-pipeline/sql/update-zrr.sql
 
 ignored/
 backup/
@@ -42,3 +51,10 @@ logs/
 
 # One directory per run_dashboard.sh run: logs only.
 2026/dashboard/run/
+
+# qpv-frr-pipeline: referentials and BAN addok index are downloaded by hand (see its README).
+2026/qpv-frr-pipeline/latest-qpv/
+2026/qpv-frr-pipeline/latest-frr/
+2026/qpv-frr-pipeline/addok/addok.db
+2026/qpv-frr-pipeline/addok/dump.rdb
+2026/qpv-frr-pipeline/scripts/node_modules/
