@@ -107,6 +107,21 @@
     disabled: "{{ not pass_sport_dn_doublons_cron_enabled }}"
   tags: [dn-doublons-cron]
 
+# Removes from lamp01 the beneficiaries production deleted
+# (data/2026/suppression/run_suppression_lamp01.sh): reads the beneficiaires-suppression-* drops
+# filed in /nfs/run/succes/ with their log. Draws no code and drops nothing, so no FC_LOCK_FILE
+# and no pause during the other crons; a run with nothing to apply leaves no trace. Posted
+# disabled until pass_sport_suppression_cron_enabled is set.
+- name: Report dans lamp01 des suppressions de bénéficiaires, toutes les 10 minutes
+  become: true
+  ansible.builtin.cron:
+    name: pass-sport-suppression-lamp01
+    user: "{{ pass_sport_user }}"
+    minute: '*/10'
+    job: "{{ pass_sport_repo }}/data/2026/suppression/run_suppression_lamp01.sh"
+    disabled: "{{ not pass_sport_suppression_cron_enabled }}"
+  tags: [suppression-cron]
+
 # Retire l'entrée du même passage sous son ancien nom, quand il lisait aussi Grist : laissée en
 # place, elle appellerait un script qui n'existe plus. Sans effet sur une machine qui ne l'a
 # jamais eue.
