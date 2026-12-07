@@ -17,10 +17,14 @@ may be the other parent than the one who FranceConnected: the conjoint the CAF n
 quotient_familial answer is tried as a second allocataire persona, as the FranceConnect
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
+allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
+07_12_2026_echantillon_cnaf_inscrits.py.
+
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
 """
 
+import numpy as np
 import pandas as pd
 
 import clean_cnaf_lib as cnaf
@@ -64,6 +68,9 @@ CONJOINT_COLUMNS = [
     'id_psp', 'match-conjoint_nom_naissance', 'match-conjoint_nom_usage',
     'match-conjoint_prenom', 'match-conjoint_date_naissance', 'match-conjoint_qualite',
 ]
+
+SAMPLE_SIZE = 1000
+SAMPLE_SEED = 2026
 
 VIA_CONJOINT_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'MATRICULE', 'CODORG']
 
@@ -254,3 +261,35 @@ def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:
                            kind='stable')
               .drop(columns='_codorg')
               .reset_index(drop=True))
+
+
+def allocate_sample(counts: pd.Series, n: int) -> pd.Series:
+    """How many rows to draw from each group of counts, n in all, at least 1 per group.
+
+    Each group gets 1, then the n - k places left are shared in proportion to count - 1 by
+    largest remainder, so no group gets more than it has. Every row is kept when n >= total.
+    """
+    total, k = int(counts.sum()), len(counts)
+    if n >= total:
+        return counts.copy()
+    if n < k:
+        raise ValueError(f"a sample of {n} cannot hold the {k} groups")
+
+    quotas = (counts - 1) * (n - k) / (total - k)
+    allocation = np.floor(quotas).astype(int)
+    left = (n - k) - int(allocation.sum())
+    largest_remainders = (quotas - allocation).sort_values(ascending=False, kind='stable').index[:left]
+    allocation[largest_remainders] += 1
+    return allocation + 1
+
+
+def sample_output(df_output: pd.DataFrame, n: int = SAMPLE_SIZE, seed: int = SAMPLE_SEED) -> pd.DataFrame:
+    """n rows of format_output's export, at least one per CODORG, in proportion to each caisse.
+
+    The draw is reproducible for a given seed. The sample is sorted as the export is.
+    """
+    allocation = allocate_sample(df_output['CODORG'].value_counts(sort=False), n)
+    rng = np.random.default_rng(seed)
+    df = pd.concat([group.sample(n=int(allocation[codorg]), random_state=rng)
+                    for codorg, group in df_output.groupby('CODORG', sort=True)])
+    return format_output(df)
