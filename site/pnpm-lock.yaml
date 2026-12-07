@@ -281,7 +281,7 @@ importers:
         version: 3.3.7(supports-color@8.1.1)
       '@playwright/experimental-ct-react':
         specifier: ^1.62.1
-        version: 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2))
+        version: 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))
       '@testing-library/jest-dom':
         specifier: ^7.0.1
         version: 7.0.1(@testing-library/dom@10.4.1)
@@ -4825,8 +4825,8 @@ packages:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
 
-  terser@5.51.2:
-    resolution: {integrity: sha512-bWnjSNscmuI+GJze6ZupnHP8G/cTcsJF+bXCeQknk2SHQsgbNJnLrqiH9jZ2W4STPVXH2mDKKRX3iwPhc9Cn/Q==}
+  terser@5.51.4:
+    resolution: {integrity: sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -6154,11 +6154,11 @@ snapshots:
 
   '@pkgr/core@0.3.6': {}
 
-  '@playwright/experimental-ct-core@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)':
+  '@playwright/experimental-ct-core@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)':
     dependencies:
       playwright: 1.62.1
       playwright-core: 1.62.1
-      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)
+      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitejs/devtools'
@@ -6173,10 +6173,10 @@ snapshots:
       - tsx
       - yaml
 
-  '@playwright/experimental-ct-react@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2))':
+  '@playwright/experimental-ct-react@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))':
     dependencies:
-      '@playwright/experimental-ct-core': 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)
-      '@vitejs/plugin-react': 6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2))
+      '@playwright/experimental-ct-core': 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
+      '@vitejs/plugin-react': 6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))
     transitivePeerDependencies:
       - '@rolldown/plugin-babel'
       - '@types/node'
@@ -6983,10 +6983,10 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.12.2':
     optional: true
 
-  '@vitejs/plugin-react@6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2))':
+  '@vitejs/plugin-react@6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2)
+      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
 
   '@webassemblyjs/ast@1.14.1':
     dependencies:
@@ -9412,7 +9412,7 @@ snapshots:
     dependencies:
       jest-worker: 27.5.1
       schema-utils: 4.8.3(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.5(@types/node@26.6.11)))
-      terser: 5.51.2
+      terser: 5.51.4
       webpack: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.5(@types/node@26.6.11))
     optionalDependencies:
       lightningcss: 1.33.0
@@ -10362,7 +10362,7 @@ snapshots:
 
   tapable@2.3.4: {}
 
-  terser@5.51.2:
+  terser@5.51.4:
     dependencies:
       '@jridgewell/source-map': 0.3.11
       acorn: 8.18.0
@@ -10594,7 +10594,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.2):
+  vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -10605,7 +10605,7 @@ snapshots:
       '@types/node': 26.6.11
       fsevents: 2.3.3
       sass: 1.108.2
-      terser: 5.51.2
+      terser: 5.51.4
 
   w3c-xmlserializer@5.0.0:
     dependencies:
