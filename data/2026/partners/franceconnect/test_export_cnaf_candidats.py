@@ -155,7 +155,7 @@ def test_export_keeps_the_rows_born_on_a_caf_candidate_birthdate(pg):
                       non_apparie('r2', organisme='MSA', date_naissance='2013-05-06'),
                       non_apparie('r3', situation='boursier', date_naissance='2010-01-01')])
 
-    assert list(rows[0]) == TABLE_COLUMNS + ['deja_en_base']
+    assert list(rows[0]) == TABLE_COLUMNS + ['deja_en_base', 'id_psp_en_base']
     assert rows[0]['allocataire_courriel'] == 'traspeline@exemple.test'
     # the homonym comes along: the verdict must see it
     assert sorted(row['allocataire_matricule'] for row in rows) == ['9990001', '9990002']
@@ -169,9 +169,14 @@ def test_child_already_coded_under_the_unpadded_matricule_is_flagged(pg):
               ligne_cnaf(allocataire_matricule='0099883', prenom='BRELINOX')],
         non_apparies=[non_apparie()],
         base=[ligne_base(nom='VORTAPIX', prenom='QUORVANE', date_naissance='2012-02-03 04:00:00',
-                         allocataire_matricule='99883', genre='M')])
+                         allocataire_matricule='99883', genre='M', id_psp='PSP-2',
+                         created_at='2026-10-02'),
+              ligne_base(nom='VORTAPIX', prenom='QUORVANE', date_naissance='2012-02-03 04:00:00',
+                         allocataire_matricule='0099883', genre='M', id_psp='PSP-1',
+                         created_at='2026-09-01')])
 
-    assert {row['prenom']: row['deja_en_base'] for row in rows} == {'QUORVANE': 't', 'BRELINOX': 'f'}
+    assert {row['prenom']: (row['deja_en_base'], row['id_psp_en_base']) for row in rows} == {
+        'QUORVANE': ('t', 'PSP-1|PSP-2'), 'BRELINOX': ('f', '')}
 
 
 def test_empty_table_fails_the_run(pg):

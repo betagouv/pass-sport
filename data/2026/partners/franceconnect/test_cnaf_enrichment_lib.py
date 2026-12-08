@@ -48,7 +48,7 @@ def _cnaf(fichier='1', origine='ARS', matricule='9990001', **overrides):
         'allocataire_courriel': 'traspeline@exemple.test', 'nom': 'VORTAPIX', 'prenom': 'QUORVANE', 'date_naissance': '2012-02-03', 'genre': 'M',
         'adresse_voie': '12 RUE DES GLORANTES', 'adresse_cplt_adresse': '',
         'adresse_code_postal': '14400', 'adresse_commune': 'PLOVENTIN', 'adresse_code_insee': '14047',
-        'deja_en_base': 'f',
+        'deja_en_base': 'f', 'id_psp_en_base': '',
     } | overrides
 
 
@@ -186,9 +186,10 @@ def test_aeeh_child_keeps_the_aeeh_row_and_its_address():
 
 
 def test_child_already_coded_under_the_matricule_is_flagged():
-    _, report = _enrich([_psp()], [_candidate()], [_cnaf(deja_en_base='t')])
+    _, report = _enrich([_psp()], [_candidate()], [_cnaf(deja_en_base='t', id_psp_en_base='PSP-1')])
 
     assert report.loc['r1', 'deja_en_base']
+    assert report.loc['r1', 'id_psp_en_base'] == 'PSP-1'
     assert lib.summarize(report.reset_index())['completes_deja_en_base'] == 1
 
 
@@ -223,9 +224,17 @@ def test_cnaf_table_round_trip_keeps_what_the_matching_reads():
     df_aeeh = pd.DataFrame(columns=inscrits.cnaf.CNAF_RAW_COLUMNS_10_06_2026)
 
     table, _ = inscrits.to_cnaf_table(inscrits.build_fc_candidates(df_first, df_aeeh))
-    as_read = table.astype(str).assign(deja_en_base='f')
+    as_read = table.astype(str).assign(deja_en_base='f', id_psp_en_base='')
 
     _, report = _enrich([_psp()], [_candidate()], as_read.to_dict('records'))
     assert report.loc['r1', 'verdict'] == 'unique'
     assert report.loc['r1', 'matricule'] == '9990001'
 
+
+def test_match_cnaf_shows_both_identities_of_the_pair_kept():
+    report = lib.match_cnaf(pd.DataFrame([_candidate()]),
+                            pd.DataFrame([_cnaf()])).set_index('eligibility_result_id')
+
+    assert report.loc['r1', ['fc_prenom', 'cnaf_prenom']].tolist() == ['QUORVANE ELI', 'QUORVANE']
+    assert report.loc['r1', ['fc_allocataire_nom', 'cnaf_allocataire_nom_naissance']].tolist() == [
+        'KLUMEDOR', 'KLUMEDOR']

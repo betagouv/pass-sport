@@ -21,8 +21,9 @@
 -- retire donc rien. Toutes les lignes de ce jour sortent, codées ou non : le verdict
 -- « unique » doit voir tous les homonymes.
 --
--- deja_en_base : l'enfant de cette ligne a déjà un code CAF de la campagne sous ce
--- matricule. Si enrich-cnaf retient une telle ligne, match_beneficiaires.sql a laissé passer
+-- id_psp_en_base : les codes CAF de la campagne que l'enfant de cette ligne a déjà sous ce
+-- matricule, du plus ancien au plus récent, séparés par « | » ; deja_en_base dit s'il y en a.
+-- Si enrich-cnaf retient une telle ligne, match_beneficiaires.sql a laissé passer
 -- quelqu'un qui avait déjà un code, et un second va lui être fabriqué. On le compte pour
 -- le savoir ; rien ne l'empêche encore. Le matricule est comparé sur 7 chiffres et sans ses
 -- zéros de tête : le fichier AEEH du 06/10 les a perdus, et ses codes ont été injectés tels quels.
@@ -75,18 +76,21 @@ copy (
 	       r.allocataire_courriel, r.nom, r.prenom, to_char(r.date_naissance, 'YYYY-MM-DD') as date_naissance, r.genre,
 	       r.adresse_voie, r.adresse_cplt_adresse, r.adresse_code_postal, r.adresse_commune,
 	       r.adresse_code_insee,
-	       exists (
-	           select 1 from public.beneficiaires b
-	           where b.allocataire_matricule in (r.allocataire_matricule,
-	                                             ltrim(r.allocataire_matricule, '0'))
-	             and b.exercice_id = :exercice
-	             and b.organisme = 'CAF'
-	             and b.date_naissance::date = r.date_naissance
-	             and public.normalise_recherche(b.nom) = public.normalise_recherche(r.nom)
-	             and public.normalise_recherche(b.prenom) = public.normalise_recherche(r.prenom)
-	       ) as deja_en_base
+	       e.id_psp_en_base is not null as deja_en_base,
+	       e.id_psp_en_base
 	from public.cnaf_fichiers_bruts r
 	join fc_dates d on d.date_naissance = r.date_naissance
+	left join lateral (
+		select string_agg(b.id_psp, '|' order by b.created_at, b.id_psp) as id_psp_en_base
+		from public.beneficiaires b
+		where b.allocataire_matricule in (r.allocataire_matricule, ltrim(r.allocataire_matricule, '0'))
+		  and b.exercice_id = :exercice
+		  and b.organisme = 'CAF'
+		  and b.id_psp is not null
+		  and b.date_naissance::date = r.date_naissance
+		  and public.normalise_recherche(b.nom) = public.normalise_recherche(r.nom)
+		  and public.normalise_recherche(b.prenom) = public.normalise_recherche(r.prenom)
+	) e on true
 	order by r.date_naissance, r.allocataire_matricule, r.fichier
 ) to stdout with (format csv, header, delimiter ';');
 \o

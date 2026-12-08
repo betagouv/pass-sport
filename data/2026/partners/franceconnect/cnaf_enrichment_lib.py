@@ -45,8 +45,21 @@ SITUATIONS = ('jeune', 'AEEH', 'AAH')
 
 REPORT_COLUMNS = [
     'eligibility_result_id', 'situation', 'verdict', 'score', 'matricule', 'code_organisme',
-    'fichier', 'via_conjoint', 'deja_en_base', 'enfant_seul_matricules', 'criteres_concordants',
+    'fichier', 'via_conjoint', 'deja_en_base', 'id_psp_en_base', 'enfant_seul_matricules',
+    'criteres_concordants',
 ]
+
+# Both identities of the pair kept, for a side by side review (diagnostic_cnaf_faux_positifs.py)
+PAIR_IDENTITY_COLUMNS = {
+    'persona': 'persona',
+    'nom': 'fc_nom', 'prenom': 'fc_prenom', 'allocataire_nom': 'fc_allocataire_nom',
+    'allocataire_prenom': 'fc_allocataire_prenom',
+    'allocataire_date_naissance': 'fc_allocataire_date_naissance',
+    'nom_cnaf': 'cnaf_nom', 'prenom_cnaf': 'cnaf_prenom', 'allocataire-nom': 'cnaf_allocataire_nom',
+    'allocataire-nom_naissance': 'cnaf_allocataire_nom_naissance',
+    'allocataire-prenom': 'cnaf_allocataire_prenom',
+    'allocataire-date_naissance': 'cnaf_allocataire_date_naissance',
+}
 
 # persona -> its MATCH_COLUMNS (birth name, usage name, prénom, birthdate, qualité)
 _PERSONAS = {
@@ -91,14 +104,16 @@ def build_personas(df_candidates: pd.DataFrame) -> pd.DataFrame:
 
 
 def match_cnaf(df_candidates: pd.DataFrame, df_cnaf_table: pd.DataFrame) -> pd.DataFrame:
-    """One row per candidate: its verdict and, when 'unique', the CNAF row kept (REPORT_COLUMNS).
+    """One row per candidate: its verdict and, when 'unique', the CNAF row kept (REPORT_COLUMNS,
+    plus the pair's two identities under PAIR_IDENTITY_COLUMNS).
 
     df_cnaf_table is the output of export_cnaf_candidats.sql, read as strings.
     """
     df_beneficiaires = df_candidates.rename(
         columns={'eligibility_result_id': 'beneficiaire_id'})[['beneficiaire_id', 'situation']]
     df_cnaf = inscrits.from_cnaf_table(df_cnaf_table).assign(
-        deja_en_base=df_cnaf_table['deja_en_base'].isin(['t', 'true', 'True']))
+        deja_en_base=df_cnaf_table['deja_en_base'].isin(['t', 'true', 'True']),
+        id_psp_en_base=df_cnaf_table['id_psp_en_base'])
     df_personas = build_personas(df_candidates)
 
     if df_personas.empty or df_cnaf.empty:
@@ -114,12 +129,14 @@ def match_cnaf(df_candidates: pd.DataFrame, df_cnaf_table: pd.DataFrame) -> pd.D
 
     kept = kept.reindex(columns=[
         'beneficiaire_id', 'score', 'allocataire-matricule', 'allocataire-code_organisme',
-        'fichier', 'via_conjoint', 'deja_en_base', 'criteres_concordants', *cnaf.ADDRESS_COLUMNS])
+        'fichier', 'via_conjoint', 'deja_en_base', 'id_psp_en_base', 'criteres_concordants',
+        *cnaf.ADDRESS_COLUMNS, *PAIR_IDENTITY_COLUMNS])
     report = (report[['beneficiaire_id', 'situation', 'verdict', 'enfant_seul_matricules']]
               .merge(kept, on='beneficiaire_id', how='left')
               .rename(columns={'beneficiaire_id': 'eligibility_result_id',
                                'allocataire-matricule': 'matricule',
-                               'allocataire-code_organisme': 'code_organisme'}))
+                               'allocataire-code_organisme': 'code_organisme',
+                               **PAIR_IDENTITY_COLUMNS}))
     return report
 
 

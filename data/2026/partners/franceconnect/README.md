@@ -417,10 +417,38 @@ Le journal compte :
 - les complétés par le conjoint ;
 - `completes_deja_en_base` : l'enfant a déjà un code CAF sous ce matricule.
   `match_beneficiaires.sql` l'a laissé passer, et un second code va être fabriqué. On le
-  compte, mais rien ne l'empêche encore.
+  compte, mais rien ne l'empêche encore. Le rapport `fc_2026_cnaf_enrichissement.csv` donne ce
+  code existant dans `id_psp_en_base`, le plus ancien d'abord.
 
 Le complément passe **avant** `codes`, donc un échec ne coûte aucun code. Une table
 `cnaf_fichiers_bruts` vide arrête aussi le passage.
+
+### Mesurer les faux positifs avant de redonner le code existant
+
+Pour redonner son code existant à un enfant `deja_en_base` au lieu de lui en fabriquer un
+second, le matching du complément, plus souple que `match_beneficiaires.sql`, ne doit jamais
+pointer vers un autre enfant. [diagnostic_cnaf_faux_positifs.py](diagnostic_cnaf_faux_positifs.py)
+le mesure sur tous les passages passés de `run/` :
+
+- **Appariés par `match_beneficiaires.sql`** : leur code est connu, c'est la vérité terrain. On
+  rejoue le complément et on compare : `concorde` (même code) ou `faux_positif` (un autre code).
+  `taux_faux_positifs` doit être nul.
+- **Non appariés** : `doublon_probable` liste ceux que le complément relie à un code existant.
+  C'est exactement ce que l'option « redonner le code » leur aurait rendu. Ils n'ont pas de
+  vérité terrain : les relire à la main dans `revue.csv`, identité FranceConnect et identité
+  CNAF côte à côte.
+
+```bash
+cd data && source .venv/bin/activate
+read -rsp 'LAMP_DB_PASSWORD : ' PGPASSWORD && export PGPASSWORD && echo
+PGHOST=127.0.0.1 PGPORT=55432 PGUSER=u_passsport PGDATABASE=passsport \
+  python 2026/partners/franceconnect/diagnostic_cnaf_faux_positifs.py
+```
+
+Il ne lit que lamp01, avec la requête de la cron, et n'écrit rien en base. Les comptes
+s'affichent sans donnée nominative. `rapport.csv` (tous les bénéficiaires CAF) et `revue.csv`
+restent dans `run/diagnostic-cnaf-<horodatage>/`. Ce dossier est ignoré par git et lisible
+par son seul propriétaire.
 
 ## Étape 3 — génération des codes
 

@@ -326,7 +326,7 @@ def write_cnaf_candidats(tmp_path, **overrides) -> str:
         'allocataire_courriel': '', 'nom': 'MARTIN', 'prenom': 'LEA', 'date_naissance': '2015-06-01', 'genre': 'F',
         'adresse_voie': '3 ALLEE DES TRUVELINES', 'adresse_cplt_adresse': '',
         'adresse_code_postal': '14400', 'adresse_commune': 'PLOVENTIN',
-        'adresse_code_insee': '14047', 'deja_en_base': 'f',
+        'adresse_code_insee': '14047', 'deja_en_base': 'f', 'id_psp_en_base': '',
     } | overrides
     pd.DataFrame([row]).to_csv(filepath, sep=';', index=False, encoding='utf-8')
     return str(filepath)
