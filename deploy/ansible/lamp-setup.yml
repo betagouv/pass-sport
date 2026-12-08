@@ -111,6 +111,10 @@
     # (data/2026/dn-pipeline/run_dn_doublons.sh). Posted disabled: set to true once manual runs
     # (--dry-run first) have been validated.
     pass_sport_dn_doublons_cron_enabled: false
+    # Removal from lamp01 of the beneficiaries production deleted
+    # (data/2026/suppression/run_suppression_lamp01.sh), every 10 minutes. Posted disabled: set
+    # to true once a --dry-run on a real drop filed in /nfs/run/succes/ has been validated.
+    pass_sport_suppression_cron_enabled: false
 
   tasks:
     - name: Groupe d'exploitation et comptes
