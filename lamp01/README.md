@@ -54,7 +54,8 @@ docker compose -f lamp01/compose.yml up -d
 ```
 
 `down -v` détruit les deux bases, prod comprise : garder sous la main tous les CSV à
-réinjecter avant de le lancer.
+réinjecter avant de le lancer. Recharger aussi les fichiers CNAF bruts (voir
+[Les fichiers CNAF bruts](#les-fichiers-cnaf-bruts)).
 
 ## Injecter un CSV
 
@@ -123,9 +124,59 @@ d'usage de la CNAF : sans cette ligne, un bénéficiaire remis en `eligible_pend
 jamais retrouvé et recevrait un second code. Les lignes MSA et CNOUS de la cron reçoivent une
 ligne vide, qu'aucune stratégie ne lit.
 
+## Les fichiers CNAF bruts
+
+`cnaf_fichiers_bruts` contient toutes les lignes des deux fichiers CNAF de 2026 : le fichier
+principal (`fichier` = 1) et le fichier AEEH du 06/10 (`fichier` = 2). Elle contient les lignes
+codées comme les autres. Les valeurs sont déjà mises en forme : matricule sur 7 chiffres, dates
+ISO, qualité M/Mme, adresse découpée comme celle des CSV CNAF.
+
+La cron FranceConnect la lit avec `export_cnaf_candidats.sql`. Avant de fabriquer un code à un
+bénéficiaire CAF que `match_beneficiaires.sql` n'a pas retrouvé, elle cherche l'enfant dans ces
+lignes, sur ses cinq champs d'identité. Quand une seule correspondance existe, la ligne part en
+production et dans lamp01 avec le matricule, le code organisme et l'adresse de la CNAF.
+API Particulier ne donne aucun de ces champs.
+
+La table se charge une première fois, puis à chaque nouveau fichier CNAF, et après tout
+`down -v` :
+
+```bash
+cd data && source .venv/bin/activate
+read -rsp 'LAMP_DB_PASSWORD : ' PGPASSWORD && export PGPASSWORD && echo
+python 2026/partners/cnaf/export_cnaf_fichiers_bruts.py - \
+  | psql -h 127.0.0.1 -p 55432 -U u_passsport -d passsport -1 -v ON_ERROR_STOP=1 \
+         -f ../lamp01/load_cnaf_fichiers_bruts.sql
+```
+
+- **Base visée** : celle que lit la cron, donc le port de `LAMP_DB_PORT` dans `data/.env`
+  (55432, `integration`, par défaut ; 55433 pour `prod`). L'autre base n'en a pas besoin :
+  inutile d'y occuper la place.
+- **Fichiers lus** : ceux que désignent `CNAF_PATHFILE_2026` et `CNAF_PATHFILE_10_06_2026`, dans `data/.env`.
+- **Aucun fichier intermédiaire** : le CSV passe directement dans `psql`. Les comptes du
+  script s'affichent sur la sortie d'erreur.
+- **Rechargement** : `load_cnaf_fichiers_bruts.sql` crée la table si elle manque, puis remplace
+  son contenu en une seule transaction. Il affiche les comptes par fichier et la taille de la table.
+- **Échec** : si le script Python échoue, `psql` ne reçoit aucune ligne et annule tout. La
+  table garde alors son contenu précédent.
+- **Table vide** : la cron s'arrête avant de fabriquer des codes plutôt que de les fabriquer
+  sans complément.
+
+**Place disque.** Le lamp en a peu. La table ne garde que ce qui peut changer un verdict ou un complément :
+
+- **Lignes** : les enfants nés entre le 01/01/1996 et le 31/12/2020, c'est-à-dire les fenêtres
+  AAH, AEEH et QF réunies. Une ligne du fichier AEEH identique à une ligne du fichier principal,
+  hors `fichier`, est écartée.
+- **Colonnes** : pas de lieu de naissance de l'allocataire. Ce critère ne fait qu'ajouter des
+  points au score, et FranceConnect ne le renseigne pas.
+- **Stockage** : une valeur vide est stockée en `NULL`. L'index sur `date_naissance` est un BRIN,
+  qui ne pèse que quelques Ko parce que les lignes arrivent triées par date.
+
+Pendant un rechargement, les anciennes lignes occupent encore le disque jusqu'au commit :
+prévoir environ deux fois la taille affichée.
+
 ## Les index de rapprochement
 
-`match_beneficiaires.sql` est le seul lecteur de cette base : les index de production qu'il
+`match_beneficiaires.sql` est le seul lecteur de `beneficiaires` qui compte : les index de production qu'il
 n'utilise pas ont été retirés. Il interroge la table par **stratégie** : une requête par
 (situation, caisse), chacune ancrée sur une égalité. Trois index la servent — les deux
 index d'expression reposent sur `normalise_recherche`, IMMUTABLE, ce qui les rend possibles :

@@ -16,8 +16,6 @@ Run from data/ : source .venv/bin/activate && pytest 2026/partners/franceconnect
 import csv
 import io
 import subprocess
-import shutil
-import time
 import uuid
 from pathlib import Path
 
@@ -26,7 +24,6 @@ import pytest
 import clean_fc_lib as lib
 
 FC_DIR = Path(__file__).resolve().parent
-DB_INIT_DIR = FC_DIR.parents[3] / 'lamp01' / 'db-init'
 
 # The columns of the recap SELECT that closes match_beneficiaires.sql, in its order.
 RECAP_COLONNES = [
@@ -35,45 +32,6 @@ RECAP_COLONNES = [
     'avec_conjoint',
     'inconcluants', 'non_apparies',
 ]
-
-
-@pytest.fixture(scope='session')
-def pg():
-    """A throwaway container carrying the lamp01 schema; skipped when docker is absent."""
-    if shutil.which('docker') is None:
-        pytest.skip('docker introuvable')
-    if subprocess.run(['docker', 'info'], capture_output=True).returncode != 0:
-        pytest.skip('docker indisponible')
-
-    name = f'fc-match-sql-{uuid.uuid4().hex[:8]}'
-    lancement = subprocess.run(
-        ['docker', 'run', '--rm', '-d', '--name', name,
-         '-e', 'POSTGRES_PASSWORD=test',
-         '-e', 'POSTGRES_USER=u_passsport',
-         '-e', 'POSTGRES_DB=passsport',
-         '-v', f'{DB_INIT_DIR}:/docker-entrypoint-initdb.d:ro',
-         'postgres:18-alpine'],
-        capture_output=True, text=True)
-    if lancement.returncode != 0:
-        pytest.skip(f'conteneur postgres impossible à lancer : {lancement.stderr.strip()}')
-
-    try:
-        # Ready means the init scripts ran to completion, not just that postgres answers:
-        # the image starts a temporary server while loading db-init, then restarts it. That
-        # one only listens on the Unix socket, hence TCP.
-        for _ in range(120):
-            pret = subprocess.run(
-                ['docker', 'exec', name, 'psql', '-h', '127.0.0.1', '-U', 'u_passsport', '-d', 'passsport',
-                 '-Atc', 'select 1 from public.beneficiaires limit 1'],
-                capture_output=True)
-            if pret.returncode == 0:
-                break
-            time.sleep(0.5)
-        else:
-            pytest.fail('le schéma lamp01 ne s\'est pas chargé dans le conteneur')
-        yield name
-    finally:
-        subprocess.run(['docker', 'stop', name], capture_output=True)
 
 
 def executer_sql(pg, sql: str) -> subprocess.CompletedProcess:

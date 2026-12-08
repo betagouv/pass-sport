@@ -270,6 +270,11 @@ PROD_CSV="$RUN_DIR/fc-prod.csv"
 # issued here again, and the production drop injector refuses the extra columns.
 CNAF_EXTRA_CSV="$RUN_DIR/fc_2026_cnaf_extra_field.csv"
 LAMP_CSV="$RUN_DIR/fc-lamp01.csv"
+# The CNAF rows born on the non-matched CAF beneficiaries' birthdates, the same CSV once the
+# 'unique' ones carry the CNAF's matricule, code organisme and address, and the verdict of each.
+CNAF_CANDIDATS_CSV="$RUN_DIR/fc_2026_cnaf_candidats.csv"
+ENRICHED_CSV="$RUN_DIR/fc_2026_non_apparies_cnaf.csv"
+CNAF_REPORT_CSV="$RUN_DIR/fc_2026_cnaf_enrichissement.csv"
 
 # La base bénéficiaires du lamp, sur cette même machine (lamp01/compose.yml). Rien ne
 # transite par le réseau : le service n'écoute que sur la boucle locale.
@@ -442,6 +447,19 @@ if [[ "$(wc -l < "$UNMATCHED_CSV")" -le 1 ]]; then
   finish
 fi
 
+# --- Complément CNAF ---------------------------------------------------------------
+# API Particulier ne donne ni matricule, ni caisse, ni adresse : les non-appariés CAF que les
+# fichiers CNAF (table cnaf_fichiers_bruts du lamp) portent sans ambiguïté les reçoivent avant
+# la génération des codes. Avant elle : un échec ici ne coûte aucun code. Le `cd "$RUN_DIR"`
+# de l'étape 3 tient : export_cnaf_candidats.sql y lit fc_2026_non_apparies.csv.
+log "complément CNAF des non-appariés CAF -> $ENRICHED_CSV"
+psql "$LAMP_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -v out="$CNAF_CANDIDATS_CSV" -v exercice="$FC_EXERCICE_ID" \
+  -f "$FC_DIR/export_cnaf_candidats.sql"
+"$PYTHON" "$FC_DIR/fc_pipeline.py" enrich-cnaf \
+  --input "$UNMATCHED_CSV" --match-candidates "$MATCH_CANDIDATES_CSV" \
+  --cnaf-candidats "$CNAF_CANDIDATS_CSV" --output "$ENRICHED_CSV" --report "$CNAF_REPORT_CSV"
+
 # --- Étape 5 : codes ---------------------------------------------------------------
 
 step 5/6 "génération des codes -> $WITH_CODES_CSV"
@@ -457,7 +475,7 @@ else
   CODES_DRAWN=1
 fi
 "$PYTHON" "$FC_DIR/fc_pipeline.py" codes \
-  --input "$UNMATCHED_CSV" --output "$WITH_CODES_CSV" --existing-codes "$codes_memory"
+  --input "$ENRICHED_CSV" --output "$WITH_CODES_CSV" --existing-codes "$codes_memory"
 
 # --- Étape 6 : write-back ----------------------------------------------------------
 # À partir d'ici des codes existent sans que personne ne le sache en base : c'est la fenêtre

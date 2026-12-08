@@ -89,6 +89,58 @@ def _export(df_first, df_aeeh, df_inscrits):
     return lib.format_output(df_matched), df_unmatched, several
 
 
+def test_fc_candidates_carry_file_situation_and_address():
+    df_first = _first_file(_child(ADRLIG3DESTDOS='12 RUE DES GLORANTES', ADRLIG5DESTDOS='14400 PLOVENTIN',
+                                  NUMINSEE='14047', origine='AAH'))
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883') | {'ADRLIG5DESTDOS': '61000 MURSAVIN',
+                                                          'NUMIN': '61001'})
+
+    result = lib.build_fc_candidates(df_first, df_aeeh)
+
+    assert result['fichier'].tolist() == [1, 2]
+    assert result['situation_cnaf'].tolist() == ['AAH', 'AEEH']
+    assert result['allocataire-matricule'].tolist() == ['9990001', '0099883']
+    assert result['adresse_allocataire-voie'].tolist() == ['12 RUE DES GLORANTES', '']
+    assert result['adresse_allocataire-code_postal'].tolist() == ['14400', '61000']
+    assert result['adresse_allocataire-commune'].tolist() == ['PLOVENTIN', 'MURSAVIN']
+    assert result['adresse_allocataire-code_insee'].tolist() == ['14047', '61001']
+
+
+def test_cnaf_table_keeps_only_what_can_change_a_verdict_sorted_by_birthdate():
+    df_first = _first_file(
+        _child(prenom='QUORVANE', dtnaienf='03/02/2012'),
+        _child(prenom='BRELINOX', dtnaienf='14/05/2008'),
+        _child(prenom='OSKANE', dtnaienf='31/12/1995'),  # before the AAH floor
+        _child(prenom='PLUMIRE', dtnaienf='01/01/2021'),  # after the QF / AEEH ceiling
+        _child(prenom='ZORMIDAL', dtnaienf='pas une date'),
+        _child(prenom='TALMORIX', dtnaienf='01/01/1996', origine='AEEH'),
+    )
+    # The AEEH file's copy of TALMORIX is the same row but for its file; QUORVANE's is not an
+    # AEEH row in the first file, so it stays.
+    df_aeeh = _aeeh_file(_aeeh_child(prenomen='TALMORIX', dtnaienf='01/01/1996')
+                         | {'DTNAIDOS': '14/07/1984', 'SEXDOS': 'F'},
+                         _aeeh_child(prenomen='QUORVANE', dtnaienf='03/02/2012'))
+
+    table, stats = lib.build_fc_candidates(df_first, df_aeeh).pipe(lib.to_cnaf_table)
+
+    assert list(table.columns) == list(lib.CNAF_TABLE_COLUMNS.values())
+    assert list(zip(table['prenom'], table['fichier'])) == [
+        ('TALMORIX', 1), ('BRELINOX', 1), ('QUORVANE', 1), ('QUORVANE', 2)]
+    assert stats == {'lignes': 8, 'hors_fenetre_ou_sans_date': 3,
+                     'doublons_entre_fichiers': 1, 'gardees': 4}
+
+
+def test_cnaf_table_rows_read_back_carry_the_columns_the_matching_reads():
+    table, _ = lib.to_cnaf_table(lib.build_fc_candidates(_first_file(_child()), _aeeh_file()))
+
+    back = lib.from_cnaf_table(table.astype(str))
+
+    assert set(fc.CNAF_COLUMNS) <= set(back.columns)
+    assert back.loc[0, 'fichier'] == 1
+    assert back.loc[0, 'fichier_cnaf'] == 'ars'
+    assert back.loc[0, 'situation_cnaf'] == 'jeune'
+
+
 def test_align_aeeh_export_renames_to_first_file_columns():
     result = lib.align_aeeh_export(_aeeh_file(_aeeh_child()))
 

@@ -279,3 +279,55 @@ def test_several_lca_rows_of_one_beneficiary_keep_their_own_pairs():
                       pd.DataFrame([_cnaf()]))
 
     assert pairs['allocataire_ok'].tolist() == [True, False]
+
+
+def _unique_matches(lca_rows, cnaf_rows, personas=None):
+    """unique_matches on persona rows (the LCA rows as 'connecte' unless given)."""
+    df_lca = pd.DataFrame(lca_rows)
+    df_personas = df_lca.assign(persona='connecte') if personas is None else pd.DataFrame(personas)
+    pairs = poc.score_paires(poc.match(df_personas, pd.DataFrame(cnaf_rows)))
+    df_verdicts, df_kept = poc.unique_matches(df_lca, pairs)
+    return df_verdicts.set_index('beneficiaire_id'), df_kept.set_index('beneficiaire_id')
+
+
+def _cnaf_row(fichier=1, situation_cnaf='jeune', **overrides):
+    return _cnaf(fichier=fichier, situation_cnaf=situation_cnaf, **overrides)
+
+
+def test_unique_matches_prefers_the_row_of_the_same_situation_then_the_first_file():
+    _, kept = _unique_matches([_lca(situation='AEEH')], [
+        _cnaf_row(fichier=1, situation_cnaf='jeune'),
+        _cnaf_row(fichier=3, situation_cnaf='AEEH', **{'allocataire-code_organisme': '222'}),
+        _cnaf_row(fichier=2, situation_cnaf='AEEH', **{'allocataire-code_organisme': '221'}),
+    ])
+
+    assert kept.loc['1', 'fichier'] == 2
+    assert kept.loc['1', 'allocataire-code_organisme'] == '221'
+    assert not kept.loc['1', 'via_conjoint']
+
+
+def test_unique_matches_breaks_a_file_tie_on_the_best_score():
+    _, kept = _unique_matches([_lca()], [
+        _cnaf_row(**{'allocataire-code_organisme': '221'}),
+        _cnaf_row(**{'allocataire-code_organisme': '222', 'allocataire-date_naissance': '1984-07-21'}),
+    ])
+
+    assert kept.loc['1', 'allocataire-code_organisme'] == '222'
+    assert kept.loc['1', 'score'] == 80
+
+
+def test_unique_matches_keeps_nothing_for_an_ambiguous_beneficiary():
+    verdicts, kept = _unique_matches([_lca()], [
+        _cnaf_row(), _cnaf_row(**{'allocataire-matricule': '7000002'})])
+
+    assert verdicts.loc['1', 'verdict'] == 'ambigu'
+    assert kept.empty
+
+
+def test_unique_matches_tells_a_match_reached_through_the_conjoint_only():
+    connecte = _lca(allocataire_prenom='ORBELIN', allocataire_qualite='M',
+                    allocataire_date_naissance='1982-01-01')
+    _, kept = _unique_matches([connecte], [_cnaf_row()], personas=[
+        connecte | {'persona': 'connecte'}, _lca() | {'persona': 'conjoint'}])
+
+    assert kept.loc['1', 'via_conjoint']

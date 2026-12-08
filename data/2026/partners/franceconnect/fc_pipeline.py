@@ -1,12 +1,13 @@
 """Les étapes Python de la source FranceConnect, en bibliothèque et en ligne de commande.
 
-Le processus complet fait 4 étapes, décrites par README.md : une extraction SQL, un
-nettoyage, une génération de codes, un write-back. Les trois qui sont du Python vivent ici,
-derrière une CLI à trois sous-commandes :
+Le processus complet est décrit par README.md. Ses étapes Python vivent ici, derrière une
+CLI à cinq sous-commandes :
 
-    python fc_pipeline.py clean      # étape 2 — export brut -> schéma PSP
-    python fc_pipeline.py codes      # étape 3 — un code par bénéficiaire
-    python fc_pipeline.py writeback  # étape 4a — CSV de prod + couples pour le SQL
+    python fc_pipeline.py clean          # étape 2 — export brut -> schéma PSP
+    python fc_pipeline.py split-matched  # étape 2b — écarter les bénéficiaires déjà en base
+    python fc_pipeline.py enrich-cnaf    # étape 2c — matricule, caisse et adresse CNAF
+    python fc_pipeline.py codes          # étape 3 — un code par bénéficiaire
+    python fc_pipeline.py writeback      # étape 4a — CSV de prod + couples pour le SQL
 
 Ce module est le seul endroit où ces enchaînements existent : les notebooks du dossier
 l'appellent, et run_fc_pipeline.sh — le point d'entrée de la cron — aussi. Un passage
@@ -41,6 +42,7 @@ for _root in (DATA_DIR, PARTNERS_DIR, FC_DIR):
         sys.path.insert(0, str(_root))
 
 import clean_fc_lib as fc  # noqa: E402
+import cnaf_enrichment_lib as enrichment  # noqa: E402
 import generate_codes_lib as codes  # noqa: E402
 import partners_lib as partners  # noqa: E402
 
@@ -240,6 +242,42 @@ def split_matched(cleaned_filepath, unmatched_ids_filepath, output_filepath) -> 
     }
 
 
+# --- Étape 2c : complément CNAF des non-appariés CAF --------------------------------
+
+def enrich_cnaf(unmatched_filepath, match_filepath, cnaf_candidats_filepath, output_filepath,
+                report_filepath) -> dict:
+    """Complete the non-matched CAF rows with the CNAF's matricule, code organisme and address.
+
+    Reads the CSV split_matched wrote, the match candidates clean wrote, and the CNAF rows
+    export_cnaf_candidats.sql exported from lamp01 (cnaf_enrichment_lib). Writes the same CSV
+    with the 'unique' rows completed, which `codes` then reads, and the report of every CAF
+    row tried.
+    """
+    df = pd.read_csv(
+        unmatched_filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False,
+        quoting=csv.QUOTE_ALL,
+    )
+    candidats = pd.read_csv(
+        match_filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False)
+    cnaf_candidats = pd.read_csv(
+        cnaf_candidats_filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False)
+
+    df_complete, rapport = enrichment.enrich(df, candidats, cnaf_candidats)
+    assert len(df_complete) == len(df)
+
+    df_complete.to_csv(
+        output_filepath, sep=';', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+    rapport.to_csv(report_filepath, sep=';', index=False, encoding='utf-8')
+
+    return {
+        'lus': len(df),
+        **enrichment.summarize(rapport),
+        'lignes_cnaf_lues': len(cnaf_candidats),
+        'sortie': str(output_filepath),
+        'rapport': str(report_filepath),
+    }
+
+
 # --- Étape 4a : découpage du fichier daté -----------------------------------------
 
 def split_writeback(with_codes_filepath, writeback_filepath, prod_filepath,
@@ -358,6 +396,11 @@ def _cmd_split_matched(args) -> dict:
     )
 
 
+def _cmd_enrich_cnaf(args) -> dict:
+    return enrich_cnaf(args.input, args.match_candidates, args.cnaf_candidats, args.output,
+                       args.report)
+
+
 def _cmd_codes(args) -> dict:
     input_filepath = args.input or _required_env('DB_FC_EXPORT_2026')
 
@@ -413,6 +456,18 @@ def main(argv=None) -> int:
         '--unmatched-ids', required=True, help="sortie non-appariés de match_beneficiaires.sql")
     split_parser.add_argument('--output', required=True, help="CSV réduit aux non-appariés")
     split_parser.set_defaults(func=_cmd_split_matched)
+
+    enrich_parser = subparsers.add_parser(
+        'enrich-cnaf',
+        help="étape 2c — matricule, code organisme et adresse CNAF des non-appariés CAF")
+    enrich_parser.add_argument('--input', required=True, help="sortie de split-matched")
+    enrich_parser.add_argument(
+        '--match-candidates', required=True, help="candidats écrits par clean --match-out")
+    enrich_parser.add_argument(
+        '--cnaf-candidats', required=True, help="sortie de export_cnaf_candidats.sql")
+    enrich_parser.add_argument('--output', required=True, help="CSV complété, entrée de codes")
+    enrich_parser.add_argument('--report', required=True, help="verdict de chaque ligne CAF")
+    enrich_parser.set_defaults(func=_cmd_enrich_cnaf)
 
     codes_parser = subparsers.add_parser('codes', help="étape 3 — un code par bénéficiaire")
     codes_parser.add_argument('--input', help="défaut : $DB_FC_EXPORT_2026")

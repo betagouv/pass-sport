@@ -50,7 +50,12 @@ flowchart TD
     M3 --> SPLIT
     SPLIT -->|"non-appariés seuls"| F2B["fc_2026_non_apparies.csv"]
 
-    F2B -->|"5 · fc_pipeline.py codes"| F3["AAAA-MM-JJ-fc-with-codes.csv<br/>+ pass_sport_code, + eligibility_result_id"]
+    F2B -->|"export_cnaf_candidats.sql"| CNAF[("cnaf_fichiers_bruts du lamp<br/>les 2 fichiers CNAF")]
+    CNAF -->|"lignes aux dates des non-appariés CAF"| ENR{"fc_pipeline.py<br/>enrich-cnaf"}
+    F2B --> ENR
+    M1 --> ENR
+    ENR -->|"unique : + matricule, code organisme, adresse"| F2C["fc_2026_non_apparies_cnaf.csv"]
+    F2C -->|"5 · fc_pipeline.py codes"| F3["AAAA-MM-JJ-fc-with-codes.csv<br/>+ pass_sport_code, + eligibility_result_id"]
     F3 -. met à jour .-> CODES[("EXISTING_CODES_PATHFILE_2026<br/>codes déjà distribués")]
     F3 -->|"6 · fc_pipeline.py writeback"| F4A["fc_2026_writeback.csv<br/>eligibility_result_id;id_psp"]
     F3 -->|"6 · fc_pipeline.py writeback"| F4B["AAAA-MM-JJ-fc-prod.csv<br/>sans colonne technique"]
@@ -257,6 +262,9 @@ run/
     ├── fc_2026_confirmed.csv           étape 3, appariés
     ├── fc_2026_non_apparies_ids.csv    étape 3
     ├── fc_2026_non_apparies.csv        étape 4
+    ├── fc_2026_cnaf_candidats.csv      complément CNAF, lignes CNAF lues dans le lamp
+    ├── fc_2026_non_apparies_cnaf.csv   complément CNAF, entrée de l'étape 5
+    ├── fc_2026_cnaf_enrichissement.csv complément CNAF, verdict de chaque ligne CAF
     ├── fc-with-codes.csv               étape 5
     ├── fc_2026_writeback.csv           étape 6
     ├── fc-prod.csv                     étape 6, copie exacte du fichier déposé
@@ -380,6 +388,39 @@ l'étudiant et son parent remontent le même boursier sous deux identités que l
 réunit pas (tous les prénoms côté FranceConnect, ceux de la caisse côté quotient). La ligne écartée
 reste `eligible_pending` et retrouve par l'INE, au passage suivant, le code servi à l'autre — le
 même mécanisme que pour les deux parents d'un même enfant.
+
+## Complément CNAF — avant la génération des codes
+
+API Particulier ne donne ni numéro d'allocataire, ni caisse, ni adresse. Un code CAF fabriqué
+ici partait donc vers LCA et le lamp sans matricule, sans `code_organisme` et avec une adresse
+vide. La cron cherche maintenant chaque non-apparié CAF (`jeune`, `AEEH`, `AAH`) dans les deux
+fichiers CNAF bruts, chargés une fois pour toutes dans la table `cnaf_fichiers_bruts` du lamp.
+Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
+
+- **`export_cnaf_candidats.sql`** sort les lignes CNAF nées le jour d'un non-apparié CAF.
+- **`fc_pipeline.py enrich-cnaf`** ([cnaf_enrichment_lib.py](cnaf_enrichment_lib.py)) applique
+  le matching de l'export CNAF des inscrits.
+  - Il compare les cinq champs d'identité : nom, prénom et date de naissance du bénéficiaire,
+    nom et prénom de l'allocataire. Une date de naissance de l'allocataire, une qualité ou un
+    genre contradictoires écartent la paire.
+  - Il essaie les deux noms de l'enfant et ceux de l'allocataire, puis le conjoint qu'a déclaré
+    la CAF.
+- **Seul un verdict `unique`** complète la ligne. Le JSON `allocataire` reçoit `matricule` (sur
+  7 chiffres) et `code_organisme`. `adresse_allocataire` devient l'adresse CNAF. Le nom et le
+  prénom restent ceux de FranceConnect, car `match_beneficiaires.sql` en a besoin pour
+  retrouver ces codes.
+- **`ambigu` et `aucun`** partent comme avant.
+
+Le journal compte :
+- les candidats CAF, les complétés, les ambigus et les `aucun` ;
+- les enfants retrouvés dont l'allocataire ne correspond pas ;
+- les complétés par le conjoint ;
+- `completes_deja_en_base` : l'enfant a déjà un code CAF sous ce matricule.
+  `match_beneficiaires.sql` l'a laissé passer, et un second code va être fabriqué. On le
+  compte, mais rien ne l'empêche encore.
+
+Le complément passe **avant** `codes`, donc un échec ne coûte aucun code. Une table
+`cnaf_fichiers_bruts` vide arrête aussi le passage.
 
 ## Étape 3 — génération des codes
 
