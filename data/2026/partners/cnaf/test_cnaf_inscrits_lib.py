@@ -4,6 +4,7 @@ Run from data/: source .venv/bin/activate && pytest 2026/partners/cnaf/test_cnaf
 """
 
 import pandas as pd
+import pytest
 
 import clean_cnaf_lib as cnaf
 import cnaf_inscrits_lib as lib
@@ -353,3 +354,57 @@ def test_connected_parent_and_conjoint_reaching_two_households_is_ambiguous():
 
     assert df_matched.empty
     assert df_unmatched['motif'].tolist() == ['ambigu']
+
+
+def _export_rows(sizes):
+    """A format_output export with sizes[codorg] distinct rows per caisse."""
+    return lib.format_output(pd.DataFrame([
+        _child(codorg=codorg, matricule=f"{index:07d}")
+        for codorg, size in sizes.items() for index in range(size)
+    ]))
+
+
+def test_allocation_gives_one_per_caisse_and_shares_the_rest_in_proportion():
+    allocation = lib.allocate_sample(pd.Series({'7': 1, '21': 11, '143': 101}), 12)
+
+    assert allocation.to_dict() == {'7': 1, '21': 2, '143': 9}
+
+
+def test_allocation_never_exceeds_a_caisse_size():
+    counts = pd.Series({'7': 2, '21': 3, '143': 95})
+
+    allocation = lib.allocate_sample(counts, 99)
+
+    assert allocation.sum() == 99
+    assert (allocation <= counts).all() and (allocation >= 1).all()
+
+
+def test_allocation_keeps_everything_when_the_population_is_small_enough():
+    counts = pd.Series({'7': 2, '21': 3})
+
+    assert lib.allocate_sample(counts, 10).to_dict() == counts.to_dict()
+
+
+def test_allocation_refuses_fewer_places_than_caisses():
+    with pytest.raises(ValueError):
+        lib.allocate_sample(pd.Series({'7': 2, '21': 3, '143': 4}), 2)
+
+
+def test_sample_has_the_requested_size_every_caisse_and_the_export_sort():
+    df_export = _export_rows({'143': 40, '7': 1, '21': 25, '1000': 3})
+
+    df_sample = lib.sample_output(df_export, n=20)
+
+    assert len(df_sample) == 20
+    assert list(df_sample.columns) == lib.OUTPUT_COLUMNS
+    assert df_sample['CODORG'].unique().tolist() == ['7', '21', '143', '1000']
+    assert not df_sample.duplicated().any()
+
+
+def test_same_seed_gives_the_same_sample():
+    df_export = _export_rows({'7': 30, '21': 30})
+
+    first = lib.sample_output(df_export, n=10, seed=1)
+
+    assert first.equals(lib.sample_output(df_export, n=10, seed=1))
+    assert not first.equals(lib.sample_output(df_export, n=10, seed=2))
