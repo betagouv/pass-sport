@@ -432,11 +432,22 @@ le mesure sur tous les passages passés de `run/` :
 
 - **Appariés par `match_beneficiaires.sql`** : leur code est connu, c'est la vérité terrain. On
   rejoue le complément et on compare : `concorde` (même code) ou `faux_positif` (un autre code).
-  `taux_faux_positifs` doit être nul.
+  Un `faux_positif` est ensuite détaillé en lisant les deux codes dans `beneficiaires` :
+  - `faux_positif_meme_enfant` : les deux codes portent le même enfant (même date de naissance,
+    noms et prénoms inclus l'un dans l'autre). Il avait déjà deux codes, le complément ne se
+    trompe pas ;
+  - `faux_positif_autre_enfant` : un autre enfant. **C'est le vrai faux positif**, compté par
+    `taux_faux_positifs_autre_enfant`, qui doit être nul ;
+  - `faux_positif_code_introuvable` : un des deux codes n'est plus en base.
 - **Non appariés** : `doublon_probable` liste ceux que le complément relie à un code existant.
-  C'est exactement ce que l'option « redonner le code » leur aurait rendu. Ils n'ont pas de
-  vérité terrain : les relire à la main dans `revue.csv`, identité FranceConnect et identité
-  CNAF côte à côte.
+  C'est exactement ce que l'option « redonner le code » leur aurait rendu. Le plus ancien de ces
+  codes est daté par rapport au passage :
+  - `doublon_probable_manque` : il existait déjà, `match_beneficiaires.sql` l'a manqué ;
+  - `doublon_probable_posterieur` : il a été créé après, par un fichier injecté plus tard ;
+  - `doublon_probable_date_inconnue` : `created_at` vide.
+
+  Ils n'ont pas de vérité terrain : les relire à la main dans `revue.csv`, identité
+  FranceConnect et identité CNAF côte à côte, avec l'identité et la date du code apparié.
 
 ```bash
 cd data && source .venv/bin/activate

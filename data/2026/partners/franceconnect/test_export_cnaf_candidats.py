@@ -182,3 +182,31 @@ def test_child_already_coded_under_the_unpadded_matricule_is_flagged(pg):
 def test_empty_table_fails_the_run(pg):
     with pytest.raises(RuntimeError, match='cnaf_fichiers_bruts est vide'):
         exporter(pg, non_apparies=[non_apparie()])
+
+
+def test_diagnostic_codes_sql_reads_the_listed_codes(pg):
+    import diagnostic_cnaf_faux_positifs as diag
+
+    semis = executer_sql(pg, '\n'.join([
+        'truncate table public.beneficiaire_cnaf_extra_field, public.beneficiaires;',
+        *("insert into public.beneficiaires ({}) values ({});".format(
+            ', '.join(row), ', '.join(_lit(v) for v in row.values())) for row in [
+            ligne_base(id_psp='PSP-1', nom='VORTAPIX', prenom='QUORVANE',
+                       date_naissance='2012-02-03 04:00:00', created_at='2026-09-01 10:00:00+02'),
+            ligne_base(id_psp='PSP-2', nom='TALMORIX')]),
+    ]))
+    assert semis.returncode == 0, semis.stderr
+    dossier = _dossier(pg)
+    _copier(pg, 'id_psp\nPSP-1\nPSP-9\n', f'{dossier}/codes.csv')
+
+    passage = subprocess.run(
+        ['docker', 'exec', '-i', '-w', dossier, pg, 'psql', '-U', 'u_passsport', '-d', 'passsport',
+         '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', 'out=codes_beneficiaires.csv', '-f', '-'],
+        input=diag.CODES_SQL, capture_output=True, text=True)
+    assert passage.returncode == 0, passage.stderr
+    contenu = subprocess.run(['docker', 'exec', pg, 'cat', f'{dossier}/codes_beneficiaires.csv'],
+                             capture_output=True, text=True, check=True).stdout
+
+    assert list(csv.DictReader(io.StringIO(contenu), delimiter=';')) == [
+        {'id_psp': 'PSP-1', 'nom': 'VORTAPIX', 'prenom': 'QUORVANE', 'date_naissance': '2012-02-03',
+         'created_at_utc': '2026-09-01T08:00:00'}]
