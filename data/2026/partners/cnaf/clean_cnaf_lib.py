@@ -123,6 +123,12 @@ ORGANISME = 'CAF'
 
 SITUATION_BY_ORIGIN = {'ARS': 'jeune', 'AAH': 'AAH', 'AEEH': 'AEEH'}
 
+ADDRESS_COLUMNS = [
+    'adresse_allocataire-voie', 'adresse_allocataire-cplt_adresse',
+    'adresse_allocataire-code_postal', 'adresse_allocataire-commune',
+    'adresse_allocataire-code_insee',
+]
+
 RAW_COLUMNS_TO_DROP = [
     'NOMCOMPLET',
     'ADRLIG1DESTDOS',
@@ -178,9 +184,19 @@ def clean_raw_cnaf(df: pd.DataFrame) -> pd.DataFrame:
 def split_postal_code_and_commune(df: pd.DataFrame) -> pd.DataFrame:
     """Explode postal code & commune from the initial column containing both."""
     df = df.copy()
-    df[['CODE_POSTAL', 'COMMUNE']] = df['ADRLIG5DESTDOS'].str.split(' ', n=1, expand=True)
-    df[['CODE_POSTAL', 'COMMUNE']] = df[['CODE_POSTAL', 'COMMUNE']].transform(lambda x: x.str.strip())
+    # reindex: when no row holds a space, split yields a single column
+    parts = (df['ADRLIG5DESTDOS'].str.split(' ', n=1, expand=True)
+             .reindex(columns=[0, 1]).astype(object))
+    df['CODE_POSTAL'] = parts[0].str.strip()
+    df['COMMUNE'] = parts[1].str.strip()
     return df
+
+
+def allocataire_address(df_raw: pd.DataFrame, mapping: dict = None) -> pd.DataFrame:
+    """The ADDRESS_COLUMNS of each raw row (either file, given its mapping), indexed like df_raw."""
+    df = build_allocataire_address_fields(
+        map_cnaf_columns(split_postal_code_and_commune(df_raw), mapping))
+    return df[ADDRESS_COLUMNS]
 
 
 def normalize_full_name_spacing(df: pd.DataFrame) -> pd.DataFrame:

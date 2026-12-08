@@ -285,6 +285,15 @@ PROD_CSV="$RUN_DIR/fc-prod.csv"
 # issued here again, and the production drop injector refuses the extra columns.
 CNAF_EXTRA_CSV="$RUN_DIR/fc_2026_cnaf_extra_field.csv"
 LAMP_CSV="$RUN_DIR/fc-lamp01.csv"
+# The CNAF rows born on the non-matched CAF beneficiaries' birthdates, the same CSV once the
+# 'unique' ones carry the CNAF's matricule, code organisme and address, and the verdict of each.
+CNAF_CANDIDATS_CSV="$RUN_DIR/fc_2026_cnaf_candidats.csv"
+ENRICHED_CSV="$RUN_DIR/fc_2026_non_apparies_cnaf.csv"
+CNAF_REPORT_CSV="$RUN_DIR/fc_2026_cnaf_enrichissement.csv"
+# The 'unique' ones whose child already holds a code: given back by writeback_confirmed.sql,
+# whose \copy reads this fixed name from the current directory, hence a folder of its own.
+CNAF_CONFIRMED_DIR="$RUN_DIR/cnaf"
+CNAF_CONFIRMED_CSV="$CNAF_CONFIRMED_DIR/fc_2026_confirmed.csv"
 
 # La base bénéficiaires du lamp, sur cette même machine (lamp01/compose.yml). Rien ne
 # transite par le réseau : le service n'écoute que sur la boucle locale.
@@ -454,7 +463,7 @@ tunnel_database_url "$FC_TUNNEL_PORT" FC_DATABASE_URL
 run_psql() { psql "$FC_DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
 
 # Joue un write-back puis son contrôle, et laisse dans REMAINING le nombre de bénéficiaires du
-# passage restés non marqués — 0 attendu.
+# passage restés non marqués — 0 attendu. Les arguments suivants vont au psql du write-back.
 #
 # Le contrôle est lu en -Atq : une valeur nue, sans en-tête ni étiquettes de commande, et
 # `tail -n 1` par prudence, pour ne dépendre de rien d'autre que de la dernière ligne. En
@@ -462,13 +471,14 @@ run_psql() { psql "$FC_DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
 # transaction, et qui en sort le compte en dernière ligne.
 mark_and_check() {
   local writeback_sql="$1" check_sql="$2" output
+  shift 2
   if (( DRY_RUN )); then
-    output="$(run_psql -v dry_run=1 -f "$writeback_sql")"
+    output="$(run_psql -v dry_run=1 "$@" -f "$writeback_sql")"
     printf '%s\n' "$output"
     REMAINING="$(printf '%s\n' "$output" | tail -n 1 | tr -d '[:space:]')"
     log "dry-run : marquage annulé, la base Scalingo n'a pas bougé"
   else
-    run_psql -f "$writeback_sql"
+    run_psql "$@" -f "$writeback_sql"
     REMAINING="$(run_psql -Atq -f "$check_sql" | tail -n 1 | tr -d '[:space:]')"
   fi
 }
@@ -541,6 +551,42 @@ if [[ "$(wc -l < "$UNMATCHED_CSV")" -le 1 ]]; then
   finish
 fi
 
+# --- Complément CNAF ---------------------------------------------------------------
+# API Particulier ne donne ni matricule, ni caisse, ni adresse : les non-appariés CAF que les
+# fichiers CNAF (table cnaf_fichiers_bruts du lamp) portent sans ambiguïté les reçoivent avant
+# la génération des codes. Avant elle : un échec ici ne coûte aucun code. Le `cd "$RUN_DIR"`
+# de l'étape 3 tient : export_cnaf_candidats.sql y lit fc_2026_non_apparies.csv.
+log "complément CNAF des non-appariés CAF -> $ENRICHED_CSV"
+psql "$LAMP_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -v out="$CNAF_CANDIDATS_CSV" -v exercice="$FC_EXERCICE_ID" \
+  -f "$FC_DIR/export_cnaf_candidats.sql"
+mkdir -p "$CNAF_CONFIRMED_DIR"
+"$PYTHON" "$FC_DIR/fc_pipeline.py" enrich-cnaf \
+  --input "$UNMATCHED_CSV" --match-candidates "$MATCH_CANDIDATES_CSV" \
+  --cnaf-candidats "$CNAF_CANDIDATS_CSV" --output "$ENRICHED_CSV" --report "$CNAF_REPORT_CSV" \
+  --confirmed-out "$CNAF_CONFIRMED_CSV"
+
+# Un enfant que la CNAF relie sans ambiguïté à un code déjà en base le reçoit, comme un apparié
+# de l'étape 4, au lieu d'un second code. Le diagnostic des faux positifs n'a trouvé aucun de
+# ces codes porté par un autre enfant.
+nb_redonnes="$(($(wc -l < "$CNAF_CONFIRMED_CSV") - 1))"
+if (( nb_redonnes > 0 )); then
+  log "marquage des $nb_redonnes code(s) redonné(s) par le complément CNAF (verdict eligible_confirmed)"
+  cd "$CNAF_CONFIRMED_DIR"
+  mark_and_check "$FC_DIR/writeback_confirmed.sql" "$FC_DIR/check_confirmed.sql" \
+    -v rapprochement=cnaf
+  cd "$RUN_DIR"
+  [[ "$REMAINING" == "0" ]] \
+    || die "$REMAINING code(s) redonné(s) par le complément CNAF mais non marqué(s) — passage interrompu"
+  log "contrôle du marquage des codes redonnés : 0 restant"
+fi
+
+if [[ "$(wc -l < "$ENRICHED_CSV")" -le 1 ]]; then
+  log "tous les non-appariés ont reçu un code existant — rien à déposer"
+  RUN_DETAIL="0 déposé, $nb_apparies apparié(s), $nb_redonnes code(s) redonné(s) par la CNAF"
+  finish
+fi
+
 # --- Étape 5 : codes ---------------------------------------------------------------
 
 step 5/6 "génération des codes -> $WITH_CODES_CSV"
@@ -556,7 +602,7 @@ else
   CODES_DRAWN=1
 fi
 "$PYTHON" "$FC_DIR/fc_pipeline.py" codes \
-  --input "$UNMATCHED_CSV" --output "$WITH_CODES_CSV" --existing-codes "$codes_memory"
+  --input "$ENRICHED_CSV" --output "$WITH_CODES_CSV" --existing-codes "$codes_memory"
 
 # --- Étape 6 : write-back ----------------------------------------------------------
 # À partir d'ici des codes existent sans que personne ne le sache en base : c'est la fenêtre
@@ -622,8 +668,8 @@ else
 fi
 
 if (( DRY_RUN )); then
-  RUN_DETAIL="$nb_lignes à déposer ($nom_depose), $nb_apparies apparié(s) — rien d'écrit"
+  RUN_DETAIL="$nb_lignes à déposer ($nom_depose), $nb_apparies apparié(s), $nb_redonnes code(s) redonné(s) par la CNAF — rien d'écrit"
 else
-  RUN_DETAIL="$nb_lignes déposé(s) ($nom_depose), $nb_apparies apparié(s)"
+  RUN_DETAIL="$nb_lignes déposé(s) ($nom_depose), $nb_apparies apparié(s), $nb_redonnes code(s) redonné(s) par la CNAF"
 fi
 finish
