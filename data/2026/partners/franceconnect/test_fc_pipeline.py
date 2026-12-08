@@ -346,7 +346,7 @@ def test_enrich_cnaf_puis_codes_part_en_production_et_dans_lamp01(tmp_path):
 
     pipeline.clean(input_filepath, cleaned_filepath, match_filepath, cnaf_extra_filepath)
     stats = pipeline.enrich_cnaf(cleaned_filepath, match_filepath, write_cnaf_candidats(tmp_path),
-                                 enriched_filepath, report_filepath)
+                                 enriched_filepath, report_filepath, tmp_path / 'confirmed.csv')
     pipeline.codes.generate_codes_for_file(
         enriched_filepath, with_codes_filepath, tmp_path / 'codes.csv')
     pipeline.split_writeback(with_codes_filepath, tmp_path / 'fc_2026_writeback.csv',
@@ -377,10 +377,32 @@ def test_enrich_cnaf_laisse_intacte_une_ligne_sans_ligne_cnaf(tmp_path):
     pipeline.clean(input_filepath, cleaned_filepath, match_filepath)
     stats = pipeline.enrich_cnaf(
         cleaned_filepath, match_filepath, write_cnaf_candidats(tmp_path, prenom='OSKANE'),
-        enriched_filepath, tmp_path / 'rapport.csv')
+        enriched_filepath, tmp_path / 'rapport.csv', tmp_path / 'confirmed.csv')
 
     assert stats['aucun'] == 1
     pd.testing.assert_frame_equal(read_psp(enriched_filepath), read_psp(cleaned_filepath))
+
+
+def test_enrich_cnaf_redonne_le_code_existant_au_lieu_d_en_fabriquer_un(tmp_path):
+    input_filepath = write_export(tmp_path, [export_row()])
+    cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
+    match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
+    enriched_filepath = tmp_path / 'fc_2026_non_apparies_cnaf.csv'
+    confirmed_filepath = tmp_path / 'cnaf' / 'fc_2026_confirmed.csv'
+    confirmed_filepath.parent.mkdir()
+
+    pipeline.clean(input_filepath, cleaned_filepath, match_filepath)
+    stats = pipeline.enrich_cnaf(
+        cleaned_filepath, match_filepath,
+        write_cnaf_candidats(tmp_path, deja_en_base='t', id_psp_en_base='26-AAAA|26-BBBB'),
+        enriched_filepath, tmp_path / 'rapport.csv', confirmed_filepath)
+
+    assert stats['codes_redonnes'] == 1
+    assert stats['a_coder'] == 0
+    assert read_psp(enriched_filepath).empty
+    # writeback_confirmed.sql's input: the same format as match_beneficiaires.sql's
+    assert confirmed_filepath.read_text(encoding='utf-8').splitlines() == [
+        'eligibility_result_id;id_psp', '11111111-1111-1111-1111-111111111111;26-AAAA']
 
 
 def test_clean_ecrit_les_noms_d_usage_dans_les_candidats_au_rapprochement(tmp_path):

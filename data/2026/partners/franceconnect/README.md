@@ -55,6 +55,8 @@ flowchart TD
     F2B --> ENR
     M1 --> ENR
     ENR -->|"unique : + matricule, code organisme, adresse"| F2C["fc_2026_non_apparies_cnaf.csv"]
+    ENR -->|"unique déjà codé : son plus ancien code"| R1["cnaf/fc_2026_confirmed.csv<br/>eligibility_result_id;id_psp"]
+    R1 -->|"writeback_confirmed.sql -v rapprochement=cnaf"| DB
     F2C -->|"5 · fc_pipeline.py codes"| F3["AAAA-MM-JJ-fc-with-codes.csv<br/>+ pass_sport_code, + eligibility_result_id"]
     F3 -. met à jour .-> CODES[("EXISTING_CODES_PATHFILE_2026<br/>codes déjà distribués")]
     F3 -->|"6 · fc_pipeline.py writeback"| F4A["fc_2026_writeback.csv<br/>eligibility_result_id;id_psp"]
@@ -265,6 +267,7 @@ run/
     ├── fc_2026_cnaf_candidats.csv      complément CNAF, lignes CNAF lues dans le lamp
     ├── fc_2026_non_apparies_cnaf.csv   complément CNAF, entrée de l'étape 5
     ├── fc_2026_cnaf_enrichissement.csv complément CNAF, verdict de chaque ligne CAF
+    ├── cnaf/fc_2026_confirmed.csv      complément CNAF, codes existants redonnés
     ├── fc-with-codes.csv               étape 5
     ├── fc_2026_writeback.csv           étape 6
     ├── fc-prod.csv                     étape 6, copie exacte du fichier déposé
@@ -415,10 +418,14 @@ Le journal compte :
 - les candidats CAF, les complétés, les ambigus et les `aucun` ;
 - les enfants retrouvés dont l'allocataire ne correspond pas ;
 - les complétés par le conjoint ;
-- `completes_deja_en_base` : l'enfant a déjà un code CAF sous ce matricule.
-  `match_beneficiaires.sql` l'a laissé passer, et un second code va être fabriqué. On le
-  compte, mais rien ne l'empêche encore. Le rapport `fc_2026_cnaf_enrichissement.csv` donne ce
-  code existant dans `id_psp_en_base`, le plus ancien d'abord.
+- `codes_redonnes` : l'enfant a déjà un code CAF sous ce matricule, que
+  `match_beneficiaires.sql` n'a pas retrouvé. Il ne reçoit pas de second code : son plus ancien
+  code existant (`id_psp_en_base` du rapport, le plus ancien d'abord) part dans
+  `cnaf/fc_2026_confirmed.csv`. La cron le marque `eligible_confirmed` avec
+  `writeback_confirmed.sql`, comme un apparié de l'étape 4, et le contrôle de
+  `check_confirmed.sql` doit rendre 0. Rien n'est déposé en production ni injecté dans le lamp
+  pour lui : son code y est déjà. L'historique porte `rapprochement: cnaf` ;
+- `a_coder` : les non-appariés qui passent à l'étape 5.
 
 Le complément passe **avant** `codes`, donc un échec ne coûte aucun code. Une table
 `cnaf_fichiers_bruts` vide arrête aussi le passage.
@@ -428,7 +435,12 @@ Le complément passe **avant** `codes`, donc un échec ne coûte aucun code. Une
 Pour redonner son code existant à un enfant `deja_en_base` au lieu de lui en fabriquer un
 second, le matching du complément, plus souple que `match_beneficiaires.sql`, ne doit jamais
 pointer vers un autre enfant. [diagnostic_cnaf_faux_positifs.py](diagnostic_cnaf_faux_positifs.py)
-le mesure sur tous les passages passés de `run/` :
+le mesure sur tous les passages passés de `run/`. Sur ceux de la campagne 2026 jusqu'en
+décembre, tous les faux positifs étaient `faux_positif_meme_enfant` : c'est ce qui a permis de
+redonner le code (`codes_redonnes`, plus haut). Depuis, un enfant à qui la cron a redonné son
+code apparaît en `doublon_probable` dans les passages suivants.
+
+Le diagnostic distingue deux cas :
 
 - **Appariés par `match_beneficiaires.sql`** : leur code est connu, c'est la vérité terrain. On
   rejoue le complément et on compare : `concorde` (même code) ou `faux_positif` (un autre code).
@@ -557,7 +569,8 @@ FC_LOCK_FILE="/tmp/pass-sport-fc.lock"            # verrou anti-chevauchement
 Les deux write-backs posent `eligible_confirmed` et le code : le site affiche celui-ci tout de
 suite, et l'attestation PDF est servie. Seule l'action d'historique distingue un code
 **fabriqué** (`psp.code_writeback`, étape 6) d'un code **retrouvé** (`psp.code_match_base`,
-étape 4).
+étape 4, ou complément CNAF). Son `response_payload.rapprochement` dit lequel des deux l'a
+retrouvé : `base` ou `cnaf`.
 
 L'envoi par courriel n'est pas dans ce dossier : c'est le job `fc_code_emails` du worker
 ([worker/src/jobs/fc-code-emails.ts](../../../../worker/src/jobs/fc-code-emails.ts)), que

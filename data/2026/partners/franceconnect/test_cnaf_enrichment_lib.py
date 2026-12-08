@@ -185,12 +185,27 @@ def test_aeeh_child_keeps_the_aeeh_row_and_its_address():
     assert json.loads(df.loc['r1', 'adresse_allocataire'])['commune'] == 'MURSAVIN'
 
 
-def test_child_already_coded_under_the_matricule_is_flagged():
-    _, report = _enrich([_psp()], [_candidate()], [_cnaf(deja_en_base='t', id_psp_en_base='PSP-1')])
+def test_child_already_coded_under_the_matricule_gets_its_oldest_code_back():
+    _, report = _enrich([_psp()], [_candidate()],
+                        [_cnaf(deja_en_base='t', id_psp_en_base='PSP-1|PSP-2')])
 
     assert report.loc['r1', 'deja_en_base']
-    assert report.loc['r1', 'id_psp_en_base'] == 'PSP-1'
-    assert lib.summarize(report.reset_index())['completes_deja_en_base'] == 1
+    assert lib.existing_codes(report.reset_index()).to_dict('records') == [
+        {'eligibility_result_id': 'r1', 'id_psp': 'PSP-1'}]
+    assert lib.summarize(report.reset_index())['codes_redonnes'] == 1
+
+
+def test_only_a_unique_child_gets_an_existing_code_back():
+    _, report = _enrich(
+        [_psp('r1'), _psp('r2', prenom='BRELINOX')],
+        [_candidate('r1'), _candidate('r2', beneficiaire_prenom='BRELINOX')],
+        [_cnaf(deja_en_base='t', id_psp_en_base='PSP-1'),
+         _cnaf(matricule='9990002', deja_en_base='t', id_psp_en_base='PSP-2'),
+         _cnaf(prenom='BRELINOX', deja_en_base='f')])
+
+    assert report.loc['r1', 'verdict'] == 'ambigu'
+    assert report.loc['r2', 'verdict'] == 'unique'
+    assert lib.existing_codes(report.reset_index()).empty
 
 
 def test_summarize_counts_each_verdict():
@@ -202,7 +217,7 @@ def test_summarize_counts_each_verdict():
     assert lib.summarize(report.reset_index()) == {
         'candidats_caf': 2, 'completes': 1, 'ambigus': 0, 'aucun': 1,
         'enfant_seul_allocataire_different': 0, 'completes_via_conjoint': 0,
-        'completes_deja_en_base': 0,
+        'codes_redonnes': 0,
     }
 
 

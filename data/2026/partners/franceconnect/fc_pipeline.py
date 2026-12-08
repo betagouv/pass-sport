@@ -245,13 +245,15 @@ def split_matched(cleaned_filepath, unmatched_ids_filepath, output_filepath) -> 
 # --- Étape 2c : complément CNAF des non-appariés CAF --------------------------------
 
 def enrich_cnaf(unmatched_filepath, match_filepath, cnaf_candidats_filepath, output_filepath,
-                report_filepath) -> dict:
+                report_filepath, confirmed_filepath) -> dict:
     """Complete the non-matched CAF rows with the CNAF's matricule, code organisme and address.
 
     Reads the CSV split_matched wrote, the match candidates clean wrote, and the CNAF rows
-    export_cnaf_candidats.sql exported from lamp01 (cnaf_enrichment_lib). Writes the same CSV
-    with the 'unique' rows completed, which `codes` then reads, and the report of every CAF
-    row tried.
+    export_cnaf_candidats.sql exported from lamp01 (cnaf_enrichment_lib). Writes:
+    - the rows still needing a code, the 'unique' ones completed, which `codes` then reads;
+    - the 'unique' rows whose child already holds a code, with that code, in
+      writeback_confirmed.sql's format: they get it back instead of a second one;
+    - the report of every CAF row tried.
     """
     df = pd.read_csv(
         unmatched_filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False,
@@ -263,17 +265,23 @@ def enrich_cnaf(unmatched_filepath, match_filepath, cnaf_candidats_filepath, out
         cnaf_candidats_filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False)
 
     df_complete, rapport = enrichment.enrich(df, candidats, cnaf_candidats)
-    assert len(df_complete) == len(df)
+    redonnes = enrichment.existing_codes(rapport)
+    df_a_coder = df_complete[~df_complete['eligibility_result_id'].isin(
+        redonnes['eligibility_result_id'])]
+    assert len(df_a_coder) + len(redonnes) == len(df)
 
-    df_complete.to_csv(
+    df_a_coder.to_csv(
         output_filepath, sep=';', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+    redonnes.to_csv(confirmed_filepath, sep=';', index=False, encoding='utf-8')
     rapport.to_csv(report_filepath, sep=';', index=False, encoding='utf-8')
 
     return {
         'lus': len(df),
         **enrichment.summarize(rapport),
+        'a_coder': len(df_a_coder),
         'lignes_cnaf_lues': len(cnaf_candidats),
         'sortie': str(output_filepath),
+        'codes_redonnes_sortie': str(confirmed_filepath),
         'rapport': str(report_filepath),
     }
 
@@ -398,7 +406,7 @@ def _cmd_split_matched(args) -> dict:
 
 def _cmd_enrich_cnaf(args) -> dict:
     return enrich_cnaf(args.input, args.match_candidates, args.cnaf_candidats, args.output,
-                       args.report)
+                       args.report, args.confirmed_out)
 
 
 def _cmd_codes(args) -> dict:
@@ -465,7 +473,11 @@ def main(argv=None) -> int:
         '--match-candidates', required=True, help="candidats écrits par clean --match-out")
     enrich_parser.add_argument(
         '--cnaf-candidats', required=True, help="sortie de export_cnaf_candidats.sql")
-    enrich_parser.add_argument('--output', required=True, help="CSV complété, entrée de codes")
+    enrich_parser.add_argument(
+        '--output', required=True, help="CSV complété sans les codes redonnés, entrée de codes")
+    enrich_parser.add_argument(
+        '--confirmed-out', required=True,
+        help="codes redonnés, entrée de writeback_confirmed.sql (nom figé fc_2026_confirmed.csv)")
     enrich_parser.add_argument('--report', required=True, help="verdict de chaque ligne CAF")
     enrich_parser.set_defaults(func=_cmd_enrich_cnaf)
 

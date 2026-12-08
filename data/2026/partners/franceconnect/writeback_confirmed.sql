@@ -18,8 +18,17 @@
 -- \copy est la seule commande psql qui n'interpole aucune variable dans ses arguments, et il
 -- s'exécute côté client — d'où le `cd`. Le fichier est écrit par match_beneficiaires.sql :
 -- deux colonnes `eligibility_result_id;id_psp`, en-tête compris.
+--
+-- La cron le joue une seconde fois, depuis le sous-dossier cnaf/ du passage, sur les codes que
+-- le complément CNAF redonne (fc_pipeline.py enrich-cnaf --confirmed-out), avec
+-- `-v rapprochement=cnaf` : la trace d'historique dit alors d'où vient le code.
 
 \set ON_ERROR_STOP on
+
+\if :{?rapprochement}
+\else
+\set rapprochement base
+\endif
 
 begin;
 
@@ -62,7 +71,8 @@ select
     'pass_sport_code',       m.pass_sport_code,
     'verdict_before',        'eligible_pending',
     'verdict_after',         'eligible_confirmed',
-    'csv',                   'fc_2026_confirmed.csv'
+    'csv',                   'fc_2026_confirmed.csv',
+    'rapprochement',         :'rapprochement'
   )
 from marked m;
 

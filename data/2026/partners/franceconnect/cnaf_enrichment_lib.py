@@ -12,6 +12,10 @@ Each beneficiary is tried under both names of the child and of the allocataire (
 usage name, as match_beneficiaires.sql does), and under the conjoint the CAF named in its
 quotient_familial answer: the CNAF's responsable du dossier may be the other parent.
 
+A 'unique' child the CNAF ties to a code already in beneficiaires gets that code back instead of
+a new one (existing_codes): diagnostic_cnaf_faux_positifs.py found no such code held by another
+child.
+
 Only the matricule, the code organisme and the address are added. nom and prénom stay those of
 FranceConnect, which match_beneficiaires.sql relies on to find these codes again.
 
@@ -48,6 +52,9 @@ REPORT_COLUMNS = [
     'fichier', 'via_conjoint', 'deja_en_base', 'id_psp_en_base', 'enfant_seul_matricules',
     'criteres_concordants',
 ]
+
+# writeback_confirmed.sql's input, as match_beneficiaires.sql writes it
+CONFIRMED_COLUMNS = ['eligibility_result_id', 'id_psp']
 
 # Both identities of the pair kept, for a side by side review (diagnostic_cnaf_faux_positifs.py)
 PAIR_IDENTITY_COLUMNS = {
@@ -177,6 +184,15 @@ def enrich(df_psp: pd.DataFrame, df_candidates: pd.DataFrame,
     return df, report[REPORT_COLUMNS]
 
 
+def existing_codes(report: pd.DataFrame) -> pd.DataFrame:
+    """The 'unique' rows whose child already holds a code under the CNAF matricule, with the
+    oldest of its codes (id_psp_en_base is ordered by created_at)."""
+    found = report[(report['verdict'] == 'unique') & report['id_psp_en_base'].fillna('').ne('')]
+    return pd.DataFrame({'eligibility_result_id': found['eligibility_result_id'],
+                         'id_psp': found['id_psp_en_base'].str.split('|').str[0]},
+                        columns=CONFIRMED_COLUMNS)
+
+
 def summarize(report: pd.DataFrame) -> dict:
     """Counts only, for the cron log."""
     unique = report[report['verdict'] == 'unique']
@@ -188,5 +204,5 @@ def summarize(report: pd.DataFrame) -> dict:
         'enfant_seul_allocataire_different': int(
             ((report['verdict'] == 'aucun') & (report['enfant_seul_matricules'] > 0)).sum()),
         'completes_via_conjoint': int(unique['via_conjoint'].eq(True).sum()),
-        'completes_deja_en_base': int(unique['deja_en_base'].eq(True).sum()),
+        'codes_redonnes': len(existing_codes(report)),
     }
