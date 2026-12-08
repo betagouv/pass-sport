@@ -23,6 +23,14 @@
 #      vérifié. Un fichier déposé sans marquage ferait fabriquer un second code aux mêmes
 #      personnes au passage suivant : le fichier est donc la dernière chose qui bouge.
 #
+# PRODUCTION FIRST: lamp01 and the fc_code_emails job wait until production's injector has
+# moved the drop to /nfs/run/succes/. lamp01 must never hold a code production does not (a later
+# match would confirm someone with a dead code), and no code is mailed before it opens anything.
+# From the Scalingo write-back until lamp01 holds the codes, run/a-reprendre names the run: every
+# later real run finishes it first (wait for succes/, then lamp01) and stops in error while it
+# cannot — drop still unfiled after FC_ATTENTE_PROD_MIN, drop filed in failed/ (never replayed:
+# handled by hand, then the marker removed), write-back that never reached the drop.
+#
 # UN PASSAGE, UN DOSSIER : tout ce qu'un passage produit — CSV intermédiaires, CSV de prod,
 # journal — est rangé dans FC_RUN_DIR/<AAAA-MM-JJTHH-MM-SS>/, et rien n'y est effacé. Chaque
 # passage ajoute aussi une ligne à FC_RUN_DIR/passages.log et écrit la même dans son STATUT :
@@ -48,7 +56,9 @@
 #   LAMP_DB_HOST/PORT/USER/NAME   (défauts 127.0.0.1 / 55432 / u_passsport / passsport)
 #   FC_EXERCICE_ID                exercice de la campagne   (défaut 5)
 #   FC_PROD_DROP_DIR              dossier de dépôt          (défaut /nfs/run)
-#   FC_TUNNEL_PORT                port local du tunnel Postgres (défaut 10000)
+#   FC_ATTENTE_PROD_MIN           longest wait for production's verdict, per run (default 20)
+#   FC_ATTENTE_PAS_S              seconds between two looks at succes/ and failed/ (default 30)
+#   FC_TUNNEL_PORT               port local du tunnel Postgres (défaut 10000)
 #   FC_REDIS_TUNNEL_PORT          port local du tunnel Redis    (défaut 10001)
 #   FC_CODE_EMAILS_DRY_RUN        1 : job courriel posé en dry-run, pour un passage d'essai
 #                                 (sans objet avec --dry-run, qui ne pose aucun job)
@@ -106,7 +116,8 @@ resolve_path() {
 CONFIG_VARS=(
   SCALINGO_APP SCALINGO_API_TOKEN SCALINGO_SSH_IDENTITY
   EXISTING_CODES_PATHFILE_2026
-  FC_PROD_DROP_DIR FC_TUNNEL_PORT FC_REDIS_TUNNEL_PORT FC_CODE_EMAILS_DRY_RUN
+  FC_PROD_DROP_DIR FC_ATTENTE_PROD_MIN FC_ATTENTE_PAS_S
+  FC_TUNNEL_PORT FC_REDIS_TUNNEL_PORT FC_CODE_EMAILS_DRY_RUN
   FC_RUN_DIR FC_LOCK_FILE FC_EXERCICE_ID
   LAMP_DB_HOST LAMP_DB_PORT LAMP_DB_USER LAMP_DB_NAME LAMP_DB_PASSWORD
 )
@@ -136,6 +147,8 @@ for var in "${!caller_env[@]}"; do
 done
 
 FC_PROD_DROP_DIR="${FC_PROD_DROP_DIR:-/nfs/run}"
+FC_ATTENTE_PROD_MIN="${FC_ATTENTE_PROD_MIN:-20}"
+FC_ATTENTE_PAS_S="${FC_ATTENTE_PAS_S:-30}"
 FC_TUNNEL_PORT="${FC_TUNNEL_PORT:-10000}"
 FC_REDIS_TUNNEL_PORT="${FC_REDIS_TUNNEL_PORT:-10001}"
 FC_RUN_DIR="$(resolve_path "${FC_RUN_DIR:-$FC_DIR/run}")"
@@ -159,6 +172,8 @@ RUN_NAME="$TS_COMPACT"
 if (( DRY_RUN )); then RUN_NAME+="-dry-run"; fi
 
 RUNS_INDEX="$FC_RUN_DIR/passages.log"
+# The real run whose coded beneficiaries production or lamp01 may not hold yet.
+RESUME_MARKER="$FC_RUN_DIR/a-reprendre"
 mkdir -p "$FC_RUN_DIR"
 
 # Une ligne par passage, quelle qu'en soit l'issue. Écrite d'un seul coup et en ajout, elle ne
@@ -286,6 +301,128 @@ LAMP_DATABASE_URL="postgresql://${LAMP_DB_USER}:${LAMP_DB_PASSWORD}@${LAMP_DB_HO
 # rapprochement ne doit donc jamais le rendre.
 FC_EXERCICE_ID="${FC_EXERCICE_ID:-5}"
 
+[[ "$FC_ATTENTE_PROD_MIN" =~ ^[1-9][0-9]*$ && "$FC_ATTENTE_PAS_S" =~ ^[1-9][0-9]*$ ]] \
+  || die "FC_ATTENTE_PROD_MIN et FC_ATTENTE_PAS_S attendent un entier ≥ 1"
+
+# --- Mise en file du job courriel --------------------------------------------------
+# Le worker Scalingo envoie leur code aux lignes FranceConnect confirmées et pas encore
+# prévenues (worker/src/jobs/fc-code-emails.ts) : ce passage-ci ne fait que poser le job. Posé à
+# chaque sortie réussie, même sans nouveau bénéficiaire, car il retente aussi les courriels
+# échoués. Ni sur une erreur, ni quand le verrou est pris : le passage suivant s'en charge.
+# Never while a run awaits production either: the resume below stops in error first.
+
+enqueue_code_emails() {
+  if (( DRY_RUN )); then
+    log "dry-run : job fc_code_emails non posé, rien n'est écrit dans Redis"
+    return
+  fi
+
+  open_tunnel SCALINGO_REDIS_URL "$FC_REDIS_TUNNEL_PORT"
+
+  # Jamais journalisée : elle porte le mot de passe. rediss:// -> redis:// : le certificat de
+  # Scalingo ne correspond pas à 127.0.0.1, et le tunnel SSH chiffre déjà le transport.
+  local remote_redis_url
+  remote_redis_url="$(scalingo --app "$SCALINGO_APP" env-get SCALINGO_REDIS_URL)"
+  [[ -n "$remote_redis_url" ]] || die "SCALINGO_REDIS_URL introuvable sur $SCALINGO_APP"
+  FC_CODE_EMAILS_REDIS_URL="$(printf '%s' "$remote_redis_url" \
+    | sed -E "s#^rediss://#redis://#; s#@[^@/]+/#@127.0.0.1:$FC_REDIS_TUNNEL_PORT/#; s#@[^@/]+\$#@127.0.0.1:$FC_REDIS_TUNNEL_PORT#")"
+  export FC_CODE_EMAILS_REDIS_URL
+
+  local enqueue_args=()
+  [[ "${FC_CODE_EMAILS_DRY_RUN:-}" == "1" ]] && enqueue_args+=(--dry-run)
+
+  # Le pnpm du checkout, donc les mêmes versions bullmq/ioredis que celles que Scalingo
+  # construit : BullMQ encode les métadonnées de ses jobs dans Redis.
+  log "mise en file du job fc_code_emails${enqueue_args[*]:+ (${enqueue_args[*]})}"
+  (cd "$WORKER_DIR" && pnpm fc:code-emails:enqueue "${enqueue_args[@]}")
+}
+
+RESUMED_DETAIL=""
+
+finish() {
+  enqueue_code_emails
+  RUN_DETAIL="$RESUMED_DETAIL$RUN_DETAIL"
+  log "=== passage terminé"
+  exit 0
+}
+
+# --- Production, then lamp01 -------------------------------------------------------
+
+# lamp01/inject_csv.sh, all or nothing, on the database step 3 reads whatever lamp01/.env says.
+inject_lamp01() {
+  LAMP_DB_HOST="$LAMP_DB_HOST" LAMP_DB_USER="$LAMP_DB_USER" LAMP_DB_NAME="$LAMP_DB_NAME" \
+    LAMP_DB_PASSWORD="$LAMP_DB_PASSWORD" \
+    "$LAMP_INJECT" --port "$LAMP_DB_PORT" "$@"
+}
+
+# Where the injector filed drop $2 in $1: <name without .csv>/<name>, next to its .log, or <name>.
+filed_drop() {
+  local path
+  for path in "$1/${2%.csv}/$2" "$1/$2"; do
+    if [[ -e "$path" ]]; then printf '%s\n' "$path"; return 0; fi
+  done
+  return 1
+}
+
+# Finishes run $1 after its drop: waits for production's injector to file it in succes/, then
+# injects lamp01 and clears RESUME_MARKER. Markers in $1 skip what an earlier attempt already did.
+finish_after_drop() {
+  local dir="$1" depose nom rangement etat fin
+  local lamp_replay="$LAMP_INJECT --port $LAMP_DB_PORT $dir/fc-lamp01.csv && touch $dir/lamp01 && rm $RESUME_MARKER"
+
+  [[ -f "$dir/depose" ]] \
+    || die "le passage $dir s'est arrêté entre le marquage Scalingo et le dépôt : rien en production ni dans lamp01, aucun courriel — à terminer à la main (voir son run.log), puis supprimer $RESUME_MARKER"
+  depose="$(cat "$dir/depose")"
+  nom="$(basename "$depose")"
+
+  if [[ ! -f "$dir/en-production" ]]; then
+    log "attente de l'injection en production de $nom (au plus $FC_ATTENTE_PROD_MIN min)"
+    fin=$(( SECONDS + FC_ATTENTE_PROD_MIN * 60 ))
+    until rangement="$(filed_drop "$FC_PROD_DROP_DIR/succes" "$nom")"; do
+      if rangement="$(filed_drop "$FC_PROD_DROP_DIR/failed" "$nom")"; then
+        die "$nom refusé par l'injecteur de production ($rangement) : rien dans lamp01, aucun courriel. Ses bénéficiaires sont pourtant marqués eligible_confirmed avec ce code dans Scalingo : les traiter à la main avant de supprimer $RESUME_MARKER, sans quoi fc_code_emails leur enverra un code que la production n'a pas"
+      fi
+      if [[ -e "$depose" ]]; then
+        etat="toujours dans $FC_PROD_DROP_DIR"
+      else
+        etat="ni dans $FC_PROD_DROP_DIR, ni dans succes/, ni dans failed/"
+      fi
+      (( SECONDS < fin )) \
+        || die "$nom $etat au bout de $FC_ATTENTE_PROD_MIN min — rien dans lamp01, aucun courriel ; le passage suivant reprend l'attente"
+      sleep "$FC_ATTENTE_PAS_S"
+    done
+    printf '%s\n' "$rangement" >"$dir/en-production"
+    log "injecté en production : $rangement"
+  fi
+
+  if [[ ! -f "$dir/lamp01" ]]; then
+    log "report dans la base bénéficiaires ($LAMP_DB_NAME sur $LAMP_DB_HOST:$LAMP_DB_PORT)"
+    if ! inject_lamp01 "$dir/fc-lamp01.csv"; then
+      # Production holds the codes: their mail may leave.
+      enqueue_code_emails
+      die "codes en production mais NON reportés dans la base bénéficiaires — le passage suivant retentera ; à la main : $lamp_replay"
+    fi
+    : >"$dir/lamp01"
+  fi
+  rm -f "$RESUME_MARKER"
+}
+
+# --- Reprise d'un passage précédent ------------------------------------------------
+# Before the backlog guard: the pending drop may still sit in FC_PROD_DROP_DIR.
+
+if [[ -f "$RESUME_MARKER" ]]; then
+  pending_dir="$(cat "$RESUME_MARKER")"
+  if (( DRY_RUN )); then
+    log "ATTENTION : le passage $pending_dir n'est pas terminé ($RESUME_MARKER) — un passage réel le reprendrait d'abord"
+  else
+    RUN_STEP="reprise de $(basename "$pending_dir")"
+    log "=== reprise du passage $pending_dir : verdict de la production, puis base bénéficiaires"
+    finish_after_drop "$pending_dir"
+    RESUMED_DETAIL="reprise de $(basename "$pending_dir") terminée — "
+    RUN_STEP="préparation"
+  fi
+fi
+
 # --- Garde-fou : backlog de dépôt --------------------------------------------------
 # Chaque nom déposé est unique (timestampé à la seconde) : un consommateur en panne ou en
 # retard ne fait donc jamais échouer ce script par collision de nom, il laisse juste
@@ -334,44 +471,6 @@ mark_and_check() {
     run_psql -f "$writeback_sql"
     REMAINING="$(run_psql -Atq -f "$check_sql" | tail -n 1 | tr -d '[:space:]')"
   fi
-}
-
-# --- Mise en file du job courriel --------------------------------------------------
-# Le worker Scalingo envoie leur code aux lignes FranceConnect confirmées et pas encore
-# prévenues (worker/src/jobs/fc-code-emails.ts) : ce passage-ci ne fait que poser le job. Posé à
-# chaque sortie réussie, même sans nouveau bénéficiaire, car il retente aussi les courriels
-# échoués. Ni sur une erreur, ni quand le verrou est pris : le passage suivant s'en charge.
-
-enqueue_code_emails() {
-  if (( DRY_RUN )); then
-    log "dry-run : job fc_code_emails non posé, rien n'est écrit dans Redis"
-    return
-  fi
-
-  open_tunnel SCALINGO_REDIS_URL "$FC_REDIS_TUNNEL_PORT"
-
-  # Jamais journalisée : elle porte le mot de passe. rediss:// -> redis:// : le certificat de
-  # Scalingo ne correspond pas à 127.0.0.1, et le tunnel SSH chiffre déjà le transport.
-  local remote_redis_url
-  remote_redis_url="$(scalingo --app "$SCALINGO_APP" env-get SCALINGO_REDIS_URL)"
-  [[ -n "$remote_redis_url" ]] || die "SCALINGO_REDIS_URL introuvable sur $SCALINGO_APP"
-  FC_CODE_EMAILS_REDIS_URL="$(printf '%s' "$remote_redis_url" \
-    | sed -E "s#^rediss://#redis://#; s#@[^@/]+/#@127.0.0.1:$FC_REDIS_TUNNEL_PORT/#; s#@[^@/]+\$#@127.0.0.1:$FC_REDIS_TUNNEL_PORT#")"
-  export FC_CODE_EMAILS_REDIS_URL
-
-  local enqueue_args=()
-  [[ "${FC_CODE_EMAILS_DRY_RUN:-}" == "1" ]] && enqueue_args+=(--dry-run)
-
-  # Le pnpm du checkout, donc les mêmes versions bullmq/ioredis que celles que Scalingo
-  # construit : BullMQ encode les métadonnées de ses jobs dans Redis.
-  log "mise en file du job fc_code_emails${enqueue_args[*]:+ (${enqueue_args[*]})}"
-  (cd "$WORKER_DIR" && pnpm fc:code-emails:enqueue "${enqueue_args[@]}")
-}
-
-finish() {
-  enqueue_code_emails
-  log "=== passage terminé"
-  exit 0
 }
 
 # --- Étape 1 : extraction ----------------------------------------------------------
@@ -468,8 +567,20 @@ step 6/6 "découpage du fichier du passage"
   --with-codes "$WITH_CODES_CSV" --writeback-out "$WRITEBACK_CSV" --prod-out "$PROD_CSV" \
   --cnaf-extra "$CNAF_EXTRA_CSV" --lamp-out "$LAMP_CSV"
 
+# The codes issued here enter lamp01 too, so that the same child brought up later by the other
+# parent is matched by step 3 instead of getting a second code. The real injection waits for
+# production (finish_after_drop); played then rolled back here, what lamp01 would refuse is
+# known before anyone is marked.
+log "contrôle du report dans la base bénéficiaires, joué puis annulé ($LAMP_DB_NAME sur $LAMP_DB_HOST:$LAMP_DB_PORT)"
+inject_lamp01 --dry-run "$LAMP_CSV" \
+  || die "report dans la base bénéficiaires refusé — personne n'est marqué, rien n'est déposé"
+
 # Le `cd "$RUN_DIR"` de l'étape 3 tient toujours : writeback_verdict.sql et check_writeback.sql
 # y lisent fc_2026_writeback.csv.
+
+# From this write-back on, Scalingo holds codes production may not: no later run posts the
+# mail job before finish_after_drop has seen them in production and in lamp01.
+if (( ! DRY_RUN )); then printf '%s\n' "$RUN_DIR" >"$RESUME_MARKER"; fi
 
 log "marquage en base (verdict eligible_confirmed)"
 mark_and_check "$FC_DIR/writeback_verdict.sql" "$FC_DIR/check_writeback.sql"
@@ -490,6 +601,7 @@ if (( DRY_RUN )); then
     log "ATTENTION : dossier de dépôt non inscriptible : $FC_PROD_DROP_DIR — un passage réel échouerait ici"
   fi
   log "dry-run : rien n'est déposé — un passage réel déposerait $depose ($nb_lignes bénéficiaire(s)), copie de $PROD_CSV"
+  log "dry-run : un passage réel attendrait ensuite que l'injecteur range le fichier dans $FC_PROD_DROP_DIR/succes/, puis reporterait dans la base bénéficiaires (contrôle déjà joué et annulé)"
 else
   mkdir -p "$FC_PROD_DROP_DIR"
   [[ -w "$FC_PROD_DROP_DIR" ]] || die "dossier de dépôt non inscriptible : $FC_PROD_DROP_DIR"
@@ -498,41 +610,15 @@ else
   # de fichiers, un consommateur du dossier ne voit donc jamais un fichier à moitié écrit.
   temporaire="$FC_PROD_DROP_DIR/.$nom_depose.partiel"
   cp "$PROD_CSV" "$temporaire"
+  # Checked before the rename: once renamed, the injector may move the drop at any time.
+  [[ "$(wc -c < "$temporaire")" == "$(wc -c < "$PROD_CSV")" ]] \
+    || die "copie incomplète : $temporaire"
   chmod 640 "$temporaire"
   mv "$temporaire" "$depose"
-
-  [[ "$(wc -c < "$depose")" == "$(wc -c < "$PROD_CSV")" ]] \
-    || die "le fichier déposé n'a pas la taille attendue : $depose"
-
+  printf '%s\n' "$depose" >"$RUN_DIR/depose"
   log "déposé -> $depose ($nb_lignes bénéficiaire(s))"
-fi
 
-# --- Report dans la base bénéficiaires -----------------------------------------------
-# Les bénéficiaires qui viennent de recevoir un code entrent aussi dans la base que l'étape 3
-# interroge : le même enfant remonté plus tard par son autre parent y sera retrouvé, avec ce
-# code-ci, au lieu d'en recevoir un second.
-#
-# APRÈS le dépôt, jamais avant : la base bénéficiaires ne doit porter aucun code que la
-# production n'a pas reçu, sinon un rapprochement ultérieur confirmerait quelqu'un avec un
-# code qui n'ouvre rien. Un échec ici laisse donc la production juste et la base
-# bénéficiaires incomplète — le passage échoue pour que cron le signale, le CSV de prod est
-# gardé pour être rejoué à la main, et l'injection étant tout ou rien, rien n'est à défaire.
-#
-# --port et les LAMP_DB_* explicites : la base même que le rapprochement vient d'interroger,
-# quoi que dise lamp01/.env. En passage à blanc, --dry-run va jusqu'aux INSERT puis annule.
-inject_args=(--port "$LAMP_DB_PORT")
-if (( DRY_RUN )); then inject_args+=(--dry-run); fi
-
-log "report dans la base bénéficiaires ($LAMP_DB_NAME sur $LAMP_DB_HOST:$LAMP_DB_PORT)"
-if ! LAMP_DB_HOST="$LAMP_DB_HOST" LAMP_DB_USER="$LAMP_DB_USER" LAMP_DB_NAME="$LAMP_DB_NAME" \
-     LAMP_DB_PASSWORD="$LAMP_DB_PASSWORD" \
-     "$LAMP_INJECT" "${inject_args[@]}" "$LAMP_CSV"; then
-  if (( DRY_RUN )); then
-    die "dry-run : le report dans la base bénéficiaires serait refusé — voir le journal"
-  fi
-  # Les codes sont en route vers la production : leur courriel peut partir.
-  enqueue_code_emails
-  die "bénéficiaires déposés mais NON reportés dans la base bénéficiaires — à rejouer : $LAMP_INJECT --port $LAMP_DB_PORT $LAMP_CSV"
+  finish_after_drop "$RUN_DIR"
 fi
 
 if (( DRY_RUN )); then
