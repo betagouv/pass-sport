@@ -120,8 +120,9 @@ C'est une garantie du playbook, pas un oubli à corriger :
   (`./run_fc_pipeline.sh --dry-run`, son journal
   dans `data/2026/partners/franceconnect/run/latest/run.log`, voir le
   [README de franceconnect/](../../data/2026/partners/franceconnect/README.md)). Le passage
-  dépose son CSV en production, marque `eligibility_results` puis pose, à travers un tunnel
-  Redis, le job qui envoie leur code par courriel (voir le
+  marque `eligibility_results`, dépose son CSV en production, attend que l'injecteur de
+  production le range dans `/nfs/run/succes/`, le reporte dans lamp01 puis pose, à travers un
+  tunnel Redis, le job qui envoie leur code par courriel (voir le
   [README du worker](../../worker/README.md)) : le laisser partir seul avant d'avoir vérifié tout
   le reste n'a pas d'utilité et un vrai coût si quelque chose est mal configuré. Il demande
   `pnpm install` fait dans `worker/`.
