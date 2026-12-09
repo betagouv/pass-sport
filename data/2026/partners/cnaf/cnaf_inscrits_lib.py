@@ -18,7 +18,9 @@ quotient_familial answer is tried as a second allocataire persona, as the France
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
 allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
-07_12_2026_echantillon_cnaf_inscrits.py.
+07_12_2026_echantillon_cnaf_inscrits.py. non_retrouves_rows and sample_non_retrouves draw, in the
+same columns, the one of the inscrits without a matricule found nowhere, by
+08_12_2026_echantillon_cnaf_non_retrouves.py.
 
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
@@ -355,13 +357,60 @@ def allocate_sample(counts: pd.Series, n: int) -> pd.Series:
     return allocation + 1
 
 
+def _draw(df: pd.DataFrame, group_column: str, n: int, seed: int) -> pd.DataFrame:
+    """n rows of df, at least one per group_column value, in proportion to each group's size."""
+    allocation = allocate_sample(df[group_column].value_counts(sort=False), n)
+    rng = np.random.default_rng(seed)
+    return pd.concat([group.sample(n=int(allocation[value]), random_state=rng)
+                      for value, group in df.groupby(group_column, sort=True)])
+
+
 def sample_output(df_output: pd.DataFrame, n: int = SAMPLE_SIZE, seed: int = SAMPLE_SEED) -> pd.DataFrame:
     """n rows of format_output's export, at least one per CODORG, in proportion to each caisse.
 
     The draw is reproducible for a given seed. The sample is sorted as the export is.
     """
-    allocation = allocate_sample(df_output['CODORG'].value_counts(sort=False), n)
-    rng = np.random.default_rng(seed)
-    df = pd.concat([group.sample(n=int(allocation[codorg]), random_state=rng)
-                    for codorg, group in df_output.groupby('CODORG', sort=True)])
-    return format_output(df)
+    return format_output(_draw(df_output, 'CODORG', n, seed))
+
+
+def _to_cnaf_date(values: pd.Series) -> pd.Series:
+    """'AAAA-MM-JJ[...]' -> 'JJ/MM/AAAA', as the raw CNAF files write dates. Unparsable -> ''."""
+    return (pd.to_datetime(values.str.strip().str[:10], format='%Y-%m-%d', errors='coerce')
+            .dt.strftime('%d/%m/%Y').fillna(''))
+
+
+def non_retrouves_rows(df_inscrits: pd.DataFrame, df_unmatched: pd.DataFrame) -> pd.DataFrame:
+    """The inscrits without a matricule that the export did not find, as raw CNAF rows plus motif.
+
+    df_unmatched is the export's cnaf-non-retrouves file: its MOTIF_NOT_FOUND rows had a
+    matricule and are left out. Nothing locates these households, so CODORG and MATRICULE stay
+    empty; neither do we know the allocataire's usage name (RESPDOS) or sex (SEXDOS). Their
+    allocataire nom is the FranceConnect family_name, a birth name, hence NOMNAIDOS.
+    """
+    motifs = (df_unmatched.loc[df_unmatched['motif'] != MOTIF_NOT_FOUND]
+              .drop_duplicates(subset='beneficiaire_id').set_index('beneficiaire_id')['motif'])
+    df = select_cnaf_inscrits_sans_matricule(df_inscrits)
+    df = df[df['beneficiaire_id'].isin(motifs.index)]
+    rows = pd.DataFrame({
+        'CODORG': '',
+        'MATRICULE': '',
+        'RESPDOS': '',
+        'NOMNAIDOS': df['allocataire_nom'],
+        'PRENOMDOS': df['allocataire_prenom'],
+        'DTNAIDOS': _to_cnaf_date(df['allocataire_date_naissance']),
+        'SEXDOS': '',
+        'NOMENF': df['nom'],
+        'PRENOMENF': df['prenom'],
+        'DTNAIENF': _to_cnaf_date(df['date_naissance']),
+        'SEXENF': df['genre'],
+        'motif': df['beneficiaire_id'].map(motifs),
+    }, index=df.index)
+    # Two beneficiaries with the same identity would give the very same row: written once
+    return rows.drop_duplicates(subset=rows.columns.drop('motif')).reset_index(drop=True)
+
+
+def sample_non_retrouves(df_rows: pd.DataFrame, n: int = SAMPLE_SIZE,
+                         seed: int = SAMPLE_SEED) -> pd.DataFrame:
+    """n of non_retrouves_rows' rows, at least one per motif, in proportion to each, as the
+    export is written (the motif is not)."""
+    return format_output(_draw(df_rows, 'motif', n, seed))

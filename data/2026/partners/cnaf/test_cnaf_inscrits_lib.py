@@ -460,3 +460,68 @@ def test_same_seed_gives_the_same_sample():
 
     assert first.equals(lib.sample_output(df_export, n=10, seed=1))
     assert not first.equals(lib.sample_output(df_export, n=10, seed=2))
+
+
+def _inscrit_sans(beneficiaire_id, **overrides):
+    """An inscrit without a matricule, as extraction_inscrits.sql gives it."""
+    return {
+        'inscription_id': beneficiaire_id, 'beneficiaire_id': beneficiaire_id,
+        'id_psp': f"26-ZZZZ-{int(beneficiaire_id):04d}", 'nom': 'VORTAPIX',
+        'prenom': f"QUORVANE{beneficiaire_id}", 'date_naissance': '2012-02-03', 'genre': 'M',
+        'situation': 'jeune', 'allocataire_matricule': '', 'allocataire_nom': 'KLUMEDOR',
+        'allocataire_prenom': 'TRASPELINE', 'allocataire_date_naissance': '1984-07-14',
+    } | overrides
+
+
+def _unmatched(*motifs):
+    """cnaf-non-retrouves rows: (beneficiaire_id, motif)."""
+    return pd.DataFrame([{'inscription_id': b, 'beneficiaire_id': b, 'id_psp': '', 'situation': 'jeune',
+                          'motif': motif} for b, motif in motifs], columns=lib.UNMATCHED_COLUMNS)
+
+
+def test_non_retrouves_rows_keep_the_inscrits_without_matricule_as_raw_rows():
+    df_inscrits = _inscrits(
+        _inscrit_sans('1'),
+        _inscrit_sans('1', inscription_id='11'),
+        _inscrit_sans('2', allocataire_matricule='9990002'),
+        _inscrit_sans('3'),
+        _inscrit_sans('4'),
+    )
+    df_unmatched = _unmatched(('1', 'aucun'), ('2', lib.MOTIF_NOT_FOUND), ('4', 'ambigu'))
+
+    df_rows = lib.non_retrouves_rows(df_inscrits, df_unmatched)
+
+    assert df_rows['PRENOMENF'].tolist() == ['QUORVANE1', 'QUORVANE4']
+    assert df_rows['motif'].tolist() == ['aucun', 'ambigu']
+    assert df_rows.iloc[0].to_dict() == {
+        'CODORG': '', 'MATRICULE': '', 'RESPDOS': '', 'NOMNAIDOS': 'KLUMEDOR',
+        'PRENOMDOS': 'TRASPELINE', 'DTNAIDOS': '14/07/1984', 'SEXDOS': '', 'NOMENF': 'VORTAPIX',
+        'PRENOMENF': 'QUORVANE1', 'DTNAIENF': '03/02/2012', 'SEXENF': 'M', 'motif': 'aucun',
+    }
+
+
+def test_non_retrouves_rows_leave_an_unparsable_date_empty_and_write_one_identity_once():
+    df_inscrits = _inscrits(
+        _inscrit_sans('1', prenom='QUORVANE', allocataire_date_naissance=''),
+        _inscrit_sans('2', prenom='QUORVANE', allocataire_date_naissance=''),
+    )
+
+    df_rows = lib.non_retrouves_rows(df_inscrits, _unmatched(('1', 'aucun'), ('2', 'aucun')))
+
+    assert len(df_rows) == 1
+    assert df_rows.loc[0, 'DTNAIDOS'] == ''
+
+
+def test_non_retrouves_sample_has_the_export_columns_and_every_motif():
+    df_inscrits = _inscrits(*[_inscrit_sans(str(b)) for b in range(1, 41)])
+    motifs = ['aucun'] * 30 + ['ambigu'] * 8 + [lib.MOTIF_OTHER_ALLOCATAIRE, lib.MOTIF_NOT_IN_FC_EXPORT]
+    df_rows = lib.non_retrouves_rows(
+        df_inscrits, _unmatched(*[(str(b), m) for b, m in enumerate(motifs, start=1)]))
+
+    df_sample = lib.sample_non_retrouves(df_rows, n=10)
+
+    assert len(df_sample) == 10
+    assert list(df_sample.columns) == lib.OUTPUT_COLUMNS
+    drawn = df_sample.merge(df_rows.rename(columns={'NOMENF': 'NOM_BENEF'}), on=lib.OUTPUT_COLUMNS)
+    assert set(drawn['motif']) == set(motifs)
+    assert df_sample.equals(lib.sample_non_retrouves(df_rows, n=10))
