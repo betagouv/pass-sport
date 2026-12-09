@@ -19,12 +19,14 @@ pipeline's own matching does. Both kinds end up in the same output, alike.
 
 allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
 07_12_2026_echantillon_cnaf_inscrits.py. non_retrouves_rows and sample_non_retrouves draw, in the
-same columns, the one of the inscrits without a matricule found nowhere, by
+export's columns and more, the one of the inscrits without a matricule found nowhere, by
 08_12_2026_echantillon_cnaf_non_retrouves.py.
 
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
 """
+
+import json
 
 import numpy as np
 import pandas as pd
@@ -74,6 +76,23 @@ CONJOINT_COLUMNS = [
 
 SAMPLE_SIZE = 1000
 SAMPLE_SEED = 2026
+
+# The sample of the inscrits found nowhere: OUTPUT_COLUMNS, then whatever else may help the CAF
+# find them. Raw CNAF names where the CNAF has the field, CONJ_ for the household's other
+# allocataire, as the CAF named it in its quotient_familial answer.
+NON_RETROUVES_COLUMNS = OUTPUT_COLUMNS + [
+    'QUALDOS', 'COMMUNENAIDOS', 'PAYSNAIDOS', 'ADRMAIL', 'NUMTEL',
+    'ADRESSE_VOIE', 'ADRESSE_CPLT', 'ADRESSE_CODE_POSTAL', 'ADRESSE_COMMUNE', 'NUMINSEE',
+    'CONJ_QUALDOS', 'CONJ_RESPDOS', 'CONJ_NOMNAIDOS', 'CONJ_PRENOMDOS', 'CONJ_DTNAIDOS',
+    'CONJ_SEXDOS',
+]
+
+# What the CAF's quotient_familial answer tells of each household, by code, as
+# clean_fc_lib.resolve_allocataire_caf and resolve_allocataire_conjoint resolve it.
+FOYER_COLUMNS = ['id_psp', 'match-allocataire_nom_usage', *CONJOINT_COLUMNS[1:], 'match-conjoint_genre']
+
+SEXE_BY_QUALITE = {'M': 'M', 'MME': 'F', 'MLLE': 'F'}
+SEXE_BY_GENRE_PIVOT = {'male': 'M', 'female': 'F'}
 
 VIA_CONJOINT_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'MATRICULE', 'CODORG']
 
@@ -324,12 +343,12 @@ def via_conjoint_report(df_inscrits: pd.DataFrame, df_matched: pd.DataFrame) -> 
             [VIA_CONJOINT_COLUMNS])
 
 
-def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:
-    """OUTPUT_COLUMNS, with no duplicate rows, sorted by caisse.
+def format_output(df_matched: pd.DataFrame, columns: list = OUTPUT_COLUMNS) -> pd.DataFrame:
+    """columns, with no duplicate rows, sorted by caisse.
 
     CODORG is sorted as a number, so '21' comes before '143'.
     """
-    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[OUTPUT_COLUMNS].drop_duplicates()
+    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns].drop_duplicates()
     return (df.assign(_codorg=pd.to_numeric(df['CODORG'], errors='coerce'))
               .sort_values(['_codorg', 'CODORG', 'MATRICULE', 'NOM_BENEF', 'PRENOMENF'],
                            kind='stable')
@@ -379,30 +398,56 @@ def _to_cnaf_date(values: pd.Series) -> pd.Series:
             .dt.strftime('%d/%m/%Y').fillna(''))
 
 
-def non_retrouves_rows(df_inscrits: pd.DataFrame, df_unmatched: pd.DataFrame) -> pd.DataFrame:
-    """The inscrits without a matricule that the export did not find, as raw CNAF rows plus motif.
+def _json_field(values: pd.Series, key: str) -> pd.Series:
+    """values[key] of each JSON object of values, '' when missing."""
+    return values.map(lambda value: str(json.loads(value or '{}').get(key) or ''))
+
+
+def non_retrouves_rows(df_inscrits: pd.DataFrame, df_unmatched: pd.DataFrame,
+                       df_foyers: pd.DataFrame) -> pd.DataFrame:
+    """The inscrits without a matricule the export did not find, as NON_RETROUVES_COLUMNS plus motif.
 
     df_unmatched is the export's cnaf-non-retrouves file: its MOTIF_NOT_FOUND rows had a
     matricule and are left out. Nothing locates these households, so CODORG and MATRICULE stay
-    empty; neither do we know the allocataire's usage name (RESPDOS) or sex (SEXDOS). Their
-    allocataire nom is the FranceConnect family_name, a birth name, hence NOMNAIDOS.
+    empty. The allocataire nom is the FranceConnect family_name, a birth name, hence NOMNAIDOS.
+    df_foyers (FOYER_COLUMNS, one row per id_psp) gives the usage name (RESPDOS) and the
+    conjoint, when the CAF's quotient_familial answer names them.
     """
     motifs = (df_unmatched.loc[df_unmatched['motif'] != MOTIF_NOT_FOUND]
               .drop_duplicates(subset='beneficiaire_id').set_index('beneficiaire_id')['motif'])
     df = select_cnaf_inscrits_sans_matricule(df_inscrits)
-    df = df[df['beneficiaire_id'].isin(motifs.index)]
+    df = (df[df['beneficiaire_id'].isin(motifs.index)]
+          .merge(df_foyers.loc[df_foyers['id_psp'] != '', FOYER_COLUMNS], on='id_psp', how='left')
+          .fillna(''))
+    qualite = df['allocataire_qualite'].str.strip()
     rows = pd.DataFrame({
         'CODORG': '',
         'MATRICULE': '',
-        'RESPDOS': '',
+        'RESPDOS': df['match-allocataire_nom_usage'],
         'NOMNAIDOS': df['allocataire_nom'],
         'PRENOMDOS': df['allocataire_prenom'],
         'DTNAIDOS': _to_cnaf_date(df['allocataire_date_naissance']),
-        'SEXDOS': '',
+        'SEXDOS': qualite.str.upper().map(SEXE_BY_QUALITE).fillna(''),
         'NOMENF': df['nom'],
         'PRENOMENF': df['prenom'],
         'DTNAIENF': _to_cnaf_date(df['date_naissance']),
         'SEXENF': df['genre'],
+        'QUALDOS': qualite,
+        'COMMUNENAIDOS': _json_field(df['allocataire_json'], 'code_insee_commune_naissance'),
+        'PAYSNAIDOS': _json_field(df['allocataire_json'], 'code_pays_naissance'),
+        'ADRMAIL': df['allocataire_courriel'],
+        'NUMTEL': df['allocataire_telephone'],
+        'ADRESSE_VOIE': df['adresse_allocataire_voie'],
+        'ADRESSE_CPLT': df['adresse_allocataire_cplt_adresse'],
+        'ADRESSE_CODE_POSTAL': df['adresse_allocataire_code_postal'],
+        'ADRESSE_COMMUNE': df['adresse_allocataire_commune'],
+        'NUMINSEE': df['adresse_allocataire_code_insee'],
+        'CONJ_QUALDOS': df['match-conjoint_qualite'],
+        'CONJ_RESPDOS': df['match-conjoint_nom_usage'],
+        'CONJ_NOMNAIDOS': df['match-conjoint_nom_naissance'],
+        'CONJ_PRENOMDOS': df['match-conjoint_prenom'],
+        'CONJ_DTNAIDOS': _to_cnaf_date(df['match-conjoint_date_naissance']),
+        'CONJ_SEXDOS': df['match-conjoint_genre'].map(SEXE_BY_GENRE_PIVOT).fillna(''),
         'motif': df['beneficiaire_id'].map(motifs),
     }, index=df.index)
     # Two beneficiaries with the same identity would give the very same row: written once
@@ -411,6 +456,6 @@ def non_retrouves_rows(df_inscrits: pd.DataFrame, df_unmatched: pd.DataFrame) ->
 
 def sample_non_retrouves(df_rows: pd.DataFrame, n: int = SAMPLE_SIZE,
                          seed: int = SAMPLE_SEED) -> pd.DataFrame:
-    """n of non_retrouves_rows' rows, at least one per motif, in proportion to each, as the
-    export is written (the motif is not)."""
-    return format_output(_draw(df_rows, 'motif', n, seed))
+    """n of non_retrouves_rows' rows, at least one per motif, in proportion to each, sorted as
+    the export is. The motif is not written."""
+    return format_output(_draw(df_rows, 'motif', n, seed), NON_RETROUVES_COLUMNS)

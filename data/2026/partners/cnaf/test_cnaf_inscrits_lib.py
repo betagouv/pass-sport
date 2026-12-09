@@ -462,14 +462,21 @@ def test_same_seed_gives_the_same_sample():
     assert not first.equals(lib.sample_output(df_export, n=10, seed=2))
 
 
+
 def _inscrit_sans(beneficiaire_id, **overrides):
     """An inscrit without a matricule, as extraction_inscrits.sql gives it."""
     return {
         'inscription_id': beneficiaire_id, 'beneficiaire_id': beneficiaire_id,
         'id_psp': f"26-ZZZZ-{int(beneficiaire_id):04d}", 'nom': 'VORTAPIX',
         'prenom': f"QUORVANE{beneficiaire_id}", 'date_naissance': '2012-02-03', 'genre': 'M',
-        'situation': 'jeune', 'allocataire_matricule': '', 'allocataire_nom': 'KLUMEDOR',
-        'allocataire_prenom': 'TRASPELINE', 'allocataire_date_naissance': '1984-07-14',
+        'situation': 'jeune', 'allocataire_matricule': '', 'allocataire_qualite': 'Mme',
+        'allocataire_nom': 'KLUMEDOR', 'allocataire_prenom': 'TRASPELINE',
+        'allocataire_date_naissance': '1984-07-14', 'allocataire_telephone': '',
+        'allocataire_courriel': 'traspeline@exemple.invalid', 'adresse_allocataire_voie': '',
+        'adresse_allocataire_cplt_adresse': '', 'adresse_allocataire_code_postal': '',
+        'adresse_allocataire_commune': '', 'adresse_allocataire_code_insee': '',
+        'allocataire_json': '{"nom": "KLUMEDOR", "code_insee_commune_naissance": "14047", '
+                            '"code_pays_naissance": "99100"}',
     } | overrides
 
 
@@ -477,6 +484,12 @@ def _unmatched(*motifs):
     """cnaf-non-retrouves rows: (beneficiaire_id, motif)."""
     return pd.DataFrame([{'inscription_id': b, 'beneficiaire_id': b, 'id_psp': '', 'situation': 'jeune',
                           'motif': motif} for b, motif in motifs], columns=lib.UNMATCHED_COLUMNS)
+
+
+def _foyers(*rows):
+    """What the CAF's quotient_familial answer gave, by code (lib.FOYER_COLUMNS)."""
+    return pd.DataFrame([{column: '' for column in lib.FOYER_COLUMNS} | row for row in rows],
+                        columns=lib.FOYER_COLUMNS)
 
 
 def test_non_retrouves_rows_keep_the_inscrits_without_matricule_as_raw_rows():
@@ -489,39 +502,64 @@ def test_non_retrouves_rows_keep_the_inscrits_without_matricule_as_raw_rows():
     )
     df_unmatched = _unmatched(('1', 'aucun'), ('2', lib.MOTIF_NOT_FOUND), ('4', 'ambigu'))
 
-    df_rows = lib.non_retrouves_rows(df_inscrits, df_unmatched)
+    df_rows = lib.non_retrouves_rows(df_inscrits, df_unmatched, _foyers())
 
     assert df_rows['PRENOMENF'].tolist() == ['QUORVANE1', 'QUORVANE4']
     assert df_rows['motif'].tolist() == ['aucun', 'ambigu']
     assert df_rows.iloc[0].to_dict() == {
         'CODORG': '', 'MATRICULE': '', 'RESPDOS': '', 'NOMNAIDOS': 'KLUMEDOR',
-        'PRENOMDOS': 'TRASPELINE', 'DTNAIDOS': '14/07/1984', 'SEXDOS': '', 'NOMENF': 'VORTAPIX',
-        'PRENOMENF': 'QUORVANE1', 'DTNAIENF': '03/02/2012', 'SEXENF': 'M', 'motif': 'aucun',
+        'PRENOMDOS': 'TRASPELINE', 'DTNAIDOS': '14/07/1984', 'SEXDOS': 'F', 'NOMENF': 'VORTAPIX',
+        'PRENOMENF': 'QUORVANE1', 'DTNAIENF': '03/02/2012', 'SEXENF': 'M', 'QUALDOS': 'Mme',
+        'COMMUNENAIDOS': '14047', 'PAYSNAIDOS': '99100', 'ADRMAIL': 'traspeline@exemple.invalid',
+        'NUMTEL': '', 'ADRESSE_VOIE': '', 'ADRESSE_CPLT': '', 'ADRESSE_CODE_POSTAL': '',
+        'ADRESSE_COMMUNE': '', 'NUMINSEE': '', 'CONJ_QUALDOS': '', 'CONJ_RESPDOS': '',
+        'CONJ_NOMNAIDOS': '', 'CONJ_PRENOMDOS': '', 'CONJ_DTNAIDOS': '', 'CONJ_SEXDOS': '',
+        'motif': 'aucun',
     }
+
+
+def test_non_retrouves_rows_carry_the_usage_name_and_conjoint_of_the_caf_answer():
+    df_inscrits = _inscrits(_inscrit_sans('1'), _inscrit_sans('2', id_psp=''))
+    df_foyers = _foyers(
+        {'id_psp': '26-ZZZZ-0001', 'match-allocataire_nom_usage': 'VORTAPIX',
+         'match-conjoint_nom_naissance': 'VORTAPIX', 'match-conjoint_prenom': 'GALMIREN',
+         'match-conjoint_date_naissance': '1982-11-17', 'match-conjoint_qualite': 'M',
+         'match-conjoint_genre': 'male'},
+        {'id_psp': '', 'match-allocataire_nom_usage': 'TRELUNDOR'},
+    )
+
+    df_rows = lib.non_retrouves_rows(df_inscrits, _unmatched(('1', 'aucun'), ('2', 'aucun')), df_foyers)
+
+    assert df_rows[['RESPDOS', 'CONJ_NOMNAIDOS', 'CONJ_PRENOMDOS', 'CONJ_DTNAIDOS',
+                    'CONJ_QUALDOS', 'CONJ_SEXDOS']].values.tolist() == [
+        ['VORTAPIX', 'VORTAPIX', 'GALMIREN', '17/11/1982', 'M', 'M'],
+        ['', '', '', '', '', ''],
+    ]
 
 
 def test_non_retrouves_rows_leave_an_unparsable_date_empty_and_write_one_identity_once():
     df_inscrits = _inscrits(
         _inscrit_sans('1', prenom='QUORVANE', allocataire_date_naissance=''),
-        _inscrit_sans('2', prenom='QUORVANE', allocataire_date_naissance=''),
+        _inscrit_sans('2', prenom='QUORVANE', allocataire_date_naissance='', id_psp='26-ZZZZ-0001'),
     )
 
-    df_rows = lib.non_retrouves_rows(df_inscrits, _unmatched(('1', 'aucun'), ('2', 'aucun')))
+    df_rows = lib.non_retrouves_rows(df_inscrits, _unmatched(('1', 'aucun'), ('2', 'aucun')), _foyers())
 
     assert len(df_rows) == 1
     assert df_rows.loc[0, 'DTNAIDOS'] == ''
 
 
-def test_non_retrouves_sample_has_the_export_columns_and_every_motif():
+def test_non_retrouves_sample_has_the_export_columns_then_the_others_and_every_motif():
     df_inscrits = _inscrits(*[_inscrit_sans(str(b)) for b in range(1, 41)])
     motifs = ['aucun'] * 30 + ['ambigu'] * 8 + [lib.MOTIF_OTHER_ALLOCATAIRE, lib.MOTIF_NOT_IN_FC_EXPORT]
     df_rows = lib.non_retrouves_rows(
-        df_inscrits, _unmatched(*[(str(b), m) for b, m in enumerate(motifs, start=1)]))
+        df_inscrits, _unmatched(*[(str(b), m) for b, m in enumerate(motifs, start=1)]), _foyers())
 
     df_sample = lib.sample_non_retrouves(df_rows, n=10)
 
     assert len(df_sample) == 10
-    assert list(df_sample.columns) == lib.OUTPUT_COLUMNS
-    drawn = df_sample.merge(df_rows.rename(columns={'NOMENF': 'NOM_BENEF'}), on=lib.OUTPUT_COLUMNS)
+    assert list(df_sample.columns) == lib.NON_RETROUVES_COLUMNS
+    assert lib.NON_RETROUVES_COLUMNS[:len(lib.OUTPUT_COLUMNS)] == lib.OUTPUT_COLUMNS
+    drawn = df_sample.merge(df_rows.rename(columns={'NOMENF': 'NOM_BENEF'}), on=lib.NON_RETROUVES_COLUMNS)
     assert set(drawn['motif']) == set(motifs)
     assert df_sample.equals(lib.sample_non_retrouves(df_rows, n=10))
