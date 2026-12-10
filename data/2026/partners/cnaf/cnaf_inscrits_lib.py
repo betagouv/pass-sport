@@ -17,14 +17,19 @@ may be the other parent than the one who FranceConnected: the conjoint the CAF n
 quotient_familial answer is tried as a second allocataire persona, as the FranceConnect
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
+allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
+07_12_2026_echantillon_cnaf_inscrits.py.
+
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
 """
 
+import numpy as np
 import pandas as pd
 
 import clean_cnaf_lib as cnaf
 import cnaf_matricule_fc_lca_matching as fc
+import partners_lib as partners
 from utils.data_utils import unaccent_and_upper
 
 INSCRITS_ORGANISME = 'CAF'
@@ -64,6 +69,9 @@ CONJOINT_COLUMNS = [
     'id_psp', 'match-conjoint_nom_naissance', 'match-conjoint_nom_usage',
     'match-conjoint_prenom', 'match-conjoint_date_naissance', 'match-conjoint_qualite',
 ]
+
+SAMPLE_SIZE = 1000
+SAMPLE_SEED = 2026
 
 VIA_CONJOINT_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'MATRICULE', 'CODORG']
 
@@ -150,11 +158,93 @@ def match_inscrits(
 
 
 def build_fc_candidates(df_first: pd.DataFrame, df_aeeh: pd.DataFrame) -> pd.DataFrame:
-    """Both raw files shaped for the identity matching, each row carrying its RAW_COLUMNS and file."""
+    """Both raw files shaped for the identity matching.
+
+    Each row carries its RAW_COLUMNS, its file (1, 2), its situation (situation_cnaf) and the
+    allocataire's address (cnaf.ADDRESS_COLUMNS).
+    """
+    first = df_first[RAW_COLUMNS].assign(fichier=1).join(cnaf.allocataire_address(df_first))
+    aeeh = (align_aeeh_export(df_aeeh).assign(fichier=2)
+            .join(cnaf.allocataire_address(df_aeeh, cnaf.CNAF_COLUMN_MAPPING_10_06_2026)))
     return pd.concat([
-        fc.shape_cnaf_ars(df_first, passthrough=df_first[RAW_COLUMNS].assign(fichier=1)),
-        fc.shape_cnaf_aeeh(df_aeeh, passthrough=align_aeeh_export(df_aeeh).assign(fichier=2)),
+        fc.shape_cnaf_ars(df_first, passthrough=_with_situation(first)),
+        fc.shape_cnaf_aeeh(df_aeeh, passthrough=_with_situation(aeeh)),
     ], ignore_index=True)
+
+
+def _with_situation(df: pd.DataFrame) -> pd.DataFrame:
+    return df.assign(situation_cnaf=df['ORIGINESELECTION'].map(cnaf.SITUATION_BY_ORIGIN))
+
+
+# build_fc_candidates' columns -> lamp01's cnaf_fichiers_bruts (lamp01/db-init/02-cnaf-fichiers-bruts.sql)
+CNAF_TABLE_COLUMNS = {
+    'fichier': 'fichier',
+    'ORIGINESELECTION': 'origine_selection',
+    'allocataire-matricule': 'allocataire_matricule',
+    'allocataire-code_organisme': 'allocataire_code_organisme',
+    'allocataire-qualite': 'allocataire_qualite',
+    'allocataire-nom': 'allocataire_nom',
+    'allocataire-nom_naissance': 'allocataire_nom_naissance',
+    'allocataire-prenom': 'allocataire_prenom',
+    'allocataire-date_naissance': 'allocataire_date_naissance',
+    'allocataire-courriel': 'allocataire_courriel',
+    'nom': 'nom',
+    'prenom': 'prenom',
+    'date_naissance': 'date_naissance',
+    'genre': 'genre',
+    'adresse_allocataire-voie': 'adresse_voie',
+    'adresse_allocataire-cplt_adresse': 'adresse_cplt_adresse',
+    'adresse_allocataire-code_postal': 'adresse_code_postal',
+    'adresse_allocataire-commune': 'adresse_commune',
+    'adresse_allocataire-code_insee': 'adresse_code_insee',
+}
+
+FICHIER_CNAF_BY_FICHIER = {1: 'ars', 2: 'aeeh_10_06'}
+
+# Every FranceConnect candidate the table serves is born in this window (AAH's floor to the
+# QF/AEEH ceiling): a CNAF row born outside it can neither match one nor be its homonym.
+TABLE_DOB_MIN = partners.AAH_DOB_MIN.strftime('%Y-%m-%d')
+TABLE_DOB_MAX = max(partners.QF_DOB_MAX, partners.AEEH_DOB_MAX).strftime('%Y-%m-%d')
+
+
+def to_cnaf_table(df_fc_candidates: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """build_fc_candidates' rows as cnaf_fichiers_bruts rows, and how many each rule left out.
+
+    lamp01 is short of disk space, so only rows that can change a verdict or a completion
+    are kept: a child born in the campaign window (TABLE_DOB_MIN-TABLE_DOB_MAX), with a
+    parsable birthdate. A second file row identical to a first file one but for its file is
+    left out too, since the first file wins that tie anyway. Rows come sorted by birthdate,
+    which the table's BRIN index relies on.
+    """
+    df = df_fc_candidates[list(CNAF_TABLE_COLUMNS)].rename(columns=CNAF_TABLE_COLUMNS).fillna('')
+    stats = {'lignes': len(df)}
+
+    in_window = df['date_naissance'].between(TABLE_DOB_MIN, TABLE_DOB_MAX)
+    stats['hors_fenetre_ou_sans_date'] = int((~in_window).sum())
+    df = df[in_window]
+
+    deduplicated = df.sort_values('fichier', kind='stable').drop_duplicates(
+        subset=[column for column in df.columns if column != 'fichier'])
+    stats['doublons_entre_fichiers'] = len(df) - len(deduplicated)
+
+    df = deduplicated.sort_values(['date_naissance', 'allocataire_matricule'], kind='stable')
+    stats['gardees'] = len(df)
+    return df.reset_index(drop=True), stats
+
+
+def from_cnaf_table(df_table: pd.DataFrame) -> pd.DataFrame:
+    """cnaf_fichiers_bruts rows (read as strings) back in build_fc_candidates' shape, ready
+    for fc.match. Columns outside the table, deja_en_base for one, are carried as they are."""
+    df = df_table.rename(columns={v: k for k, v in CNAF_TABLE_COLUMNS.items()})
+    fichier = df['fichier'].astype(int)
+    return df.assign(
+        # Left out of the table: it only adds to the score, and the FranceConnect personas never fill it
+        **{'allocataire-code_insee_naissance': ''},
+        fichier=fichier,
+        fichier_cnaf=fichier.map(FICHIER_CNAF_BY_FICHIER),
+        situation_origine=df['ORIGINESELECTION'],
+        situation_cnaf=df['ORIGINESELECTION'].map(cnaf.SITUATION_BY_ORIGIN),
+    )
 
 
 def select_cnaf_inscrits_sans_matricule(df_inscrits: pd.DataFrame) -> pd.DataFrame:
@@ -208,24 +298,13 @@ def match_inscrits_sans_matricule(
     df_lca = df_lca[df_lca['beneficiaire_id'].isin(df_inscrits['beneficiaire_id'])]
     pairs = fc.score_paires(fc.match(build_personas(df_lca, df_inscrits, df_conjoints),
                                      df_fc_candidates))
-    df_verdicts = fc.verdicts(df_lca, pairs).set_index('beneficiaire_id')
+    df_verdicts, df_kept = fc.unique_matches(df_lca, pairs)
+    df_verdicts = df_verdicts.set_index('beneficiaire_id')
     verdicts = df_verdicts['verdict'].mask(
         (df_verdicts['verdict'] == 'aucun') & (df_verdicts['enfant_seul_matricules'] > 0),
         MOTIF_OTHER_ALLOCATAIRE)
 
-    unique_ids = verdicts.index[verdicts == 'unique']
-    kept = pairs[pairs['enfant_ok'] & pairs['allocataire_ok'] & ~pairs['rejet']
-                 & pairs['beneficiaire_id'].isin(unique_ids)]
-    kept = kept.assign(meme_situation=kept['situation']
-                       == kept['ORIGINESELECTION'].map(cnaf.SITUATION_BY_ORIGIN))
-    connected_ids = kept.loc[kept['persona'] == 'connecte', 'beneficiaire_id']
-    df_matched = (kept
-                  .sort_values(['beneficiaire_id', 'meme_situation', 'fichier', 'score'],
-                               ascending=[True, False, True, False], kind='stable')
-                  .drop_duplicates(subset='beneficiaire_id')
-                  .assign(via_conjoint=lambda df: ~df['beneficiaire_id'].isin(connected_ids))
-                  [['beneficiaire_id', 'situation', 'fichier', 'via_conjoint', *RAW_COLUMNS]]
-                  .reset_index(drop=True))
+    df_matched = df_kept[['beneficiaire_id', 'situation', 'fichier', 'via_conjoint', *RAW_COLUMNS]]
 
     motifs = df_inscrits['beneficiaire_id'].map(verdicts).fillna(MOTIF_NOT_IN_FC_EXPORT)
     df_unmatched = (df_inscrits.assign(motif=motifs)
@@ -254,3 +333,35 @@ def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:
                            kind='stable')
               .drop(columns='_codorg')
               .reset_index(drop=True))
+
+
+def allocate_sample(counts: pd.Series, n: int) -> pd.Series:
+    """How many rows to draw from each group of counts, n in all, at least 1 per group.
+
+    Each group gets 1, then the n - k places left are shared in proportion to count - 1 by
+    largest remainder, so no group gets more than it has. Every row is kept when n >= total.
+    """
+    total, k = int(counts.sum()), len(counts)
+    if n >= total:
+        return counts.copy()
+    if n < k:
+        raise ValueError(f"a sample of {n} cannot hold the {k} groups")
+
+    quotas = (counts - 1) * (n - k) / (total - k)
+    allocation = np.floor(quotas).astype(int)
+    left = (n - k) - int(allocation.sum())
+    largest_remainders = (quotas - allocation).sort_values(ascending=False, kind='stable').index[:left]
+    allocation[largest_remainders] += 1
+    return allocation + 1
+
+
+def sample_output(df_output: pd.DataFrame, n: int = SAMPLE_SIZE, seed: int = SAMPLE_SEED) -> pd.DataFrame:
+    """n rows of format_output's export, at least one per CODORG, in proportion to each caisse.
+
+    The draw is reproducible for a given seed. The sample is sorted as the export is.
+    """
+    allocation = allocate_sample(df_output['CODORG'].value_counts(sort=False), n)
+    rng = np.random.default_rng(seed)
+    df = pd.concat([group.sample(n=int(allocation[codorg]), random_state=rng)
+                    for codorg, group in df_output.groupby('CODORG', sort=True)])
+    return format_output(df)

@@ -252,6 +252,29 @@ def verdicts(df_lca: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFrame:
     return result.reset_index()
 
 
+def unique_matches(df_lca: pd.DataFrame, pairs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """verdicts(), plus the CNAF pair kept for each 'unique' beneficiary.
+
+    pairs must carry the persona ('connecte' / 'conjoint') and, from the CNAF side, its file
+    and situation_cnaf. Among the pairs reaching the one matricule, the row of the same
+    situation wins, then the first file, then the best score. via_conjoint tells the
+    beneficiaries only a conjoint persona reached.
+    """
+    df_verdicts = verdicts(df_lca, pairs)
+    unique_ids = df_verdicts.loc[df_verdicts['verdict'] == 'unique', 'beneficiaire_id']
+    kept = pairs[pairs['enfant_ok'] & pairs['allocataire_ok'] & ~pairs['rejet']
+                 & pairs['beneficiaire_id'].isin(unique_ids)]
+    kept = kept.assign(meme_situation=kept['situation'] == kept['situation_cnaf'])
+    connected_ids = kept.loc[kept['persona'] == 'connecte', 'beneficiaire_id']
+    df_kept = (kept
+               .sort_values(['beneficiaire_id', 'meme_situation', 'fichier', 'score'],
+                            ascending=[True, False, True, False], kind='stable')
+               .drop_duplicates(subset='beneficiaire_id')
+               .assign(via_conjoint=lambda df: ~df['beneficiaire_id'].isin(connected_ids))
+               .reset_index(drop=True))
+    return df_verdicts, df_kept
+
+
 # --- Summary ----------------------------------------------------------------------
 
 def score_band(scores: pd.Series) -> pd.Series:

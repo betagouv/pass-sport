@@ -315,6 +315,96 @@ def test_les_trois_etapes_enchainees(tmp_path):
         '11111111-1111-1111-1111-111111111111'
 
 
+def write_cnaf_candidats(tmp_path, **overrides) -> str:
+    """export_cnaf_candidats.sql's output: the CNAF row of export_row()'s household."""
+    filepath = tmp_path / 'fc_2026_cnaf_candidats.csv'
+    row = {
+        'fichier': '1', 'origine_selection': 'ARS', 'allocataire_matricule': '9990007',
+        'allocataire_code_organisme': '143', 'allocataire_qualite': 'Mme',
+        'allocataire_nom': 'MARTIN', 'allocataire_nom_naissance': 'MARTIN',
+        'allocataire_prenom': 'CLAIRE', 'allocataire_date_naissance': '1985-03-02',
+        'allocataire_courriel': '', 'nom': 'MARTIN', 'prenom': 'LEA', 'date_naissance': '2015-06-01', 'genre': 'F',
+        'adresse_voie': '3 ALLEE DES TRUVELINES', 'adresse_cplt_adresse': '',
+        'adresse_code_postal': '14400', 'adresse_commune': 'PLOVENTIN',
+        'adresse_code_insee': '14047', 'deja_en_base': 'f', 'id_psp_en_base': '',
+    } | overrides
+    pd.DataFrame([row]).to_csv(filepath, sep=';', index=False, encoding='utf-8')
+    return str(filepath)
+
+
+def test_enrich_cnaf_puis_codes_part_en_production_et_dans_lamp01(tmp_path):
+    """The run with the CNAF completion: clean, enrich-cnaf, codes, writeback."""
+    input_filepath = write_export(tmp_path, [export_row()])
+    cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
+    match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
+    cnaf_extra_filepath = tmp_path / 'fc_2026_cnaf_extra_field.csv'
+    enriched_filepath = tmp_path / 'fc_2026_non_apparies_cnaf.csv'
+    report_filepath = tmp_path / 'fc_2026_cnaf_enrichissement.csv'
+    with_codes_filepath = tmp_path / 'fc-with-codes.csv'
+    prod_filepath = tmp_path / 'fc-prod.csv'
+    lamp_filepath = tmp_path / 'fc-lamp01.csv'
+
+    pipeline.clean(input_filepath, cleaned_filepath, match_filepath, cnaf_extra_filepath)
+    stats = pipeline.enrich_cnaf(cleaned_filepath, match_filepath, write_cnaf_candidats(tmp_path),
+                                 enriched_filepath, report_filepath, tmp_path / 'confirmed.csv')
+    pipeline.codes.generate_codes_for_file(
+        enriched_filepath, with_codes_filepath, tmp_path / 'codes.csv')
+    pipeline.split_writeback(with_codes_filepath, tmp_path / 'fc_2026_writeback.csv',
+                             prod_filepath, cnaf_extra_filepath, lamp_filepath)
+
+    assert stats['candidats_caf'] == 1
+    assert stats['completes'] == 1
+    assert set(read_psp(enriched_filepath).columns) == COLONNES_PSP
+    for filepath in (prod_filepath, lamp_filepath):
+        df = read_psp(filepath)
+        allocataire = json.loads(df.loc[0, 'allocataire'])
+        assert allocataire['matricule'] == '9990007'
+        assert allocataire['code_organisme'] == '143'
+        assert json.loads(df.loc[0, 'adresse_allocataire']) == {
+            'voie': '3 ALLEE DES TRUVELINES', 'code_postal': '14400', 'commune': 'PLOVENTIN',
+            'code_insee': '14047'}
+    rapport = pd.read_csv(report_filepath, sep=';', dtype=str, keep_default_na=False)
+    assert list(rapport.columns) == pipeline.enrichment.REPORT_COLUMNS
+    assert rapport.loc[0, 'verdict'] == 'unique'
+
+
+def test_enrich_cnaf_laisse_intacte_une_ligne_sans_ligne_cnaf(tmp_path):
+    input_filepath = write_export(tmp_path, [export_row()])
+    cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
+    match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
+    enriched_filepath = tmp_path / 'fc_2026_non_apparies_cnaf.csv'
+
+    pipeline.clean(input_filepath, cleaned_filepath, match_filepath)
+    stats = pipeline.enrich_cnaf(
+        cleaned_filepath, match_filepath, write_cnaf_candidats(tmp_path, prenom='OSKANE'),
+        enriched_filepath, tmp_path / 'rapport.csv', tmp_path / 'confirmed.csv')
+
+    assert stats['aucun'] == 1
+    pd.testing.assert_frame_equal(read_psp(enriched_filepath), read_psp(cleaned_filepath))
+
+
+def test_enrich_cnaf_redonne_le_code_existant_au_lieu_d_en_fabriquer_un(tmp_path):
+    input_filepath = write_export(tmp_path, [export_row()])
+    cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
+    match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
+    enriched_filepath = tmp_path / 'fc_2026_non_apparies_cnaf.csv'
+    confirmed_filepath = tmp_path / 'cnaf' / 'fc_2026_confirmed.csv'
+    confirmed_filepath.parent.mkdir()
+
+    pipeline.clean(input_filepath, cleaned_filepath, match_filepath)
+    stats = pipeline.enrich_cnaf(
+        cleaned_filepath, match_filepath,
+        write_cnaf_candidats(tmp_path, deja_en_base='t', id_psp_en_base='26-AAAA|26-BBBB'),
+        enriched_filepath, tmp_path / 'rapport.csv', confirmed_filepath)
+
+    assert stats['codes_redonnes'] == 1
+    assert stats['a_coder'] == 0
+    assert read_psp(enriched_filepath).empty
+    # writeback_confirmed.sql's input: the same format as match_beneficiaires.sql's
+    assert confirmed_filepath.read_text(encoding='utf-8').splitlines() == [
+        'eligibility_result_id;id_psp', '11111111-1111-1111-1111-111111111111;26-AAAA']
+
+
 def test_clean_ecrit_les_noms_d_usage_dans_les_candidats_au_rapprochement(tmp_path):
     input_filepath = write_export(tmp_path, [export_row(
         enfant_nom_usage='Bravenne', **{'allocataire-nom_usage': 'Vorsalde'})])

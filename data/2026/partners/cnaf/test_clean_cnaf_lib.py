@@ -97,6 +97,41 @@ def test_split_postal_code_and_commune_strips_extra_spaces():
     assert result['COMMUNE'].tolist() == ['PARIS']
 
 
+def test_split_postal_code_and_commune_without_any_space_leaves_the_commune_empty():
+    df = pd.DataFrame({'ADRLIG5DESTDOS': ['14400', '']})
+
+    result = lib.split_postal_code_and_commune(df)
+
+    assert result['CODE_POSTAL'].tolist() == ['14400', '']
+    assert result['COMMUNE'].isna().all()
+
+
+def _address_lines(**overrides):
+    return {'ADRLIG1DESTDOS': 'CHEZ MME TRUVELIN', 'ADRLIG2DESTDOS': '',
+            'ADRLIG3DESTDOS': '12 RUE DES', 'ADRLIG4DESTDOS': 'GLORANTES',
+            'ADRLIG5DESTDOS': '14400 PLOVENTIN'} | overrides
+
+
+def test_allocataire_address_of_the_first_file():
+    df = pd.DataFrame([_address_lines(NUMINSEE='14047', NOMENF='VORTAPIX')], index=[7])
+
+    result = lib.allocataire_address(df)
+
+    assert list(result.columns) == lib.ADDRESS_COLUMNS
+    assert result.index.tolist() == [7]
+    assert result.iloc[0].tolist() == ['12 RUE DES GLORANTES', 'CHEZ MME TRUVELIN', '14400',
+                                       'PLOVENTIN', '14047']
+
+
+def test_allocataire_address_of_the_10_06_2026_file_reads_numin():
+    df = pd.DataFrame([_address_lines(NUMIN='14047')])
+
+    result = lib.allocataire_address(df, lib.CNAF_COLUMN_MAPPING_10_06_2026)
+
+    assert result['adresse_allocataire-code_insee'].tolist() == ['14047']
+    assert result['adresse_allocataire-commune'].tolist() == ['PLOVENTIN']
+
+
 def test_normalize_full_name_spacing_collapses_repeated_whitespace():
     df = pd.DataFrame({'NOMCOMPLET': ['DUPONT   Jean', 'MARTIN Marie']})
 

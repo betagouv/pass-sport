@@ -50,7 +50,14 @@ flowchart TD
     M3 --> SPLIT
     SPLIT -->|"non-appariés seuls"| F2B["fc_2026_non_apparies.csv"]
 
-    F2B -->|"5 · fc_pipeline.py codes"| F3["AAAA-MM-JJ-fc-with-codes.csv<br/>+ pass_sport_code, + eligibility_result_id"]
+    F2B -->|"export_cnaf_candidats.sql"| CNAF[("cnaf_fichiers_bruts du lamp<br/>les 2 fichiers CNAF")]
+    CNAF -->|"lignes aux dates des non-appariés CAF"| ENR{"fc_pipeline.py<br/>enrich-cnaf"}
+    F2B --> ENR
+    M1 --> ENR
+    ENR -->|"unique : + matricule, code organisme, adresse"| F2C["fc_2026_non_apparies_cnaf.csv"]
+    ENR -->|"unique déjà codé : son plus ancien code"| R1["cnaf/fc_2026_confirmed.csv<br/>eligibility_result_id;id_psp"]
+    R1 -->|"writeback_confirmed.sql -v rapprochement=cnaf"| DB
+    F2C -->|"5 · fc_pipeline.py codes"| F3["AAAA-MM-JJ-fc-with-codes.csv<br/>+ pass_sport_code, + eligibility_result_id"]
     F3 -. met à jour .-> CODES[("EXISTING_CODES_PATHFILE_2026<br/>codes déjà distribués")]
     F3 -->|"6 · fc_pipeline.py writeback"| F4A["fc_2026_writeback.csv<br/>eligibility_result_id;id_psp"]
     F3 -->|"6 · fc_pipeline.py writeback"| F4B["AAAA-MM-JJ-fc-prod.csv<br/>sans colonne technique"]
@@ -58,6 +65,8 @@ flowchart TD
     C1 --> F4C
     F4A -->|"writeback_verdict.sql"| DB
     F4B -->|"copie + renommage atomique"| DEPOT["beneficiaires-insertion-N-TS.csv<br/>déposé dans FC_PROD_DROP_DIR"]
+    DEPOT -->|"injecteur de production"| SUCCES["FC_PROD_DROP_DIR/succes/"]
+    SUCCES -.->|"attendu avant"| F4C
     F4C -->|"inject_csv.sh"| LAMP
 ```
 
@@ -170,9 +179,10 @@ exports figés ; ici la table continue de vivre entre deux passages.
 
 [run_fc_pipeline.sh](run_fc_pipeline.sh) enchaîne les 4 étapes sans interaction : il ouvre et
 referme lui-même le tunnel Scalingo, et dépose le CSV final dans `FC_PROD_DROP_DIR`
-(`/nfs/run` par défaut), d'où il est injecté en base de production. Il finit en posant le job
-`fc_code_emails` du worker, qui envoie leur code par courriel — voir
-[Après le write-back](#après-le-write-back).
+(`/nfs/run` par défaut), d'où il est injecté en base de production. Il attend que l'injecteur de
+production range le fichier dans `succes/`, reporte alors ses bénéficiaires dans la base
+bénéficiaires du lamp, et finit en posant le job `fc_code_emails` du worker, qui envoie leur
+code par courriel — voir [Après le write-back](#après-le-write-back).
 
 L'entrée de crontab n'est plus posée à la main : elle l'est par
 [deploy/ansible/lamp-setup.yml](../../../../deploy/ansible/lamp-setup.yml), qui la nomme
@@ -190,9 +200,26 @@ l'activer, rejouer le playbook avec `--extra-vars pass_sport_fc_cron_enabled=tru
 
 Ce que le script garantit, et qu'un passage à la main doit respecter aussi :
 
-- **le dépôt vient en dernier.** Le CSV ne part vers `FC_PROD_DROP_DIR` qu'une fois la base
-  marquée *et* le marquage vérifié par `check_writeback.sql`. Un fichier déposé sans marquage
-  ferait fabriquer un second code aux mêmes personnes au passage suivant ;
+- **le dépôt vient après le marquage.** Le CSV ne part vers `FC_PROD_DROP_DIR` qu'une fois la
+  base marquée *et* le marquage vérifié par `check_writeback.sql`. Un fichier déposé sans
+  marquage ferait fabriquer un second code aux mêmes personnes au passage suivant ;
+- **la production d'abord.** La base bénéficiaires et le job courriel attendent que l'injecteur
+  de production ait rangé le dépôt dans `FC_PROD_DROP_DIR/succes/` : la base bénéficiaires ne
+  doit porter aucun code que la production n'a pas (un rapprochement ultérieur confirmerait
+  quelqu'un avec un code qui n'ouvre rien), et aucun code n'est envoyé avant d'ouvrir quelque
+  chose. Le report dans la base bénéficiaires est joué puis annulé avant le marquage, pour
+  qu'un refus se voie avant que quiconque soit marqué ;
+- **un passage inachevé bloque les suivants.** Du marquage Scalingo jusqu'au report dans la base
+  bénéficiaires, `run/a-reprendre` désigne le passage. Chaque passage réel commence par le
+  terminer — attendre `succes/` (au plus `FC_ATTENTE_PROD_MIN` minutes), puis reporter dans la
+  base bénéficiaires — et s'arrête en `echec` tant qu'il n'y arrive pas, sans poser de job
+  courriel sauf quand seul le report manque (les codes sont alors en production) : dépôt
+  toujours pas rangé (le passage suivant reprend l'attente), report refusé (le
+  passage suivant le retente), dépôt rangé dans `failed/` ou passage arrêté avant le dépôt (à
+  traiter à la main, puis supprimer `run/a-reprendre`). Un dépôt rangé dans `failed/` n'est
+  jamais rejoué ; ses bénéficiaires sont pourtant marqués `eligible_confirmed` avec leur code
+  dans Scalingo : supprimer le témoin sans les avoir traités laisserait le job courriel leur
+  envoyer un code que la production n'a pas ;
 - **un seul passage à la fois** — un verrou `flock` fait renoncer un passage qui en
   chevaucherait un autre, pour la même raison ;
 - **rien à traiter n'est pas une erreur** : si l'export ne rend qu'un en-tête, le script sort
@@ -226,7 +253,8 @@ Le passage est joué en entier, sur les vraies bases, mais n'écrit rien hors de
 | write-backs Scalingo (étapes 4 et 6) | joués avec leur contrôle dans la transaction, puis annulés (`psql -v dry_run=1`) |
 | génération des codes | sur une copie de `EXISTING_CODES_PATHFILE_2026`, effacée en sortie |
 | dépôt dans `FC_PROD_DROP_DIR` | aucun ; `fc-prod.csv` reste dans le dossier, et un dépôt non consommé n'est qu'un avertissement |
-| report dans la base bénéficiaires | `inject_csv.sh --dry-run` sur `fc-lamp01.csv` : chargement, contrôles et INSERT, puis annulation |
+| attente de `succes/`, reprise d'un passage inachevé | aucune ; un `run/a-reprendre` présent n'est qu'un avertissement |
+| report dans la base bénéficiaires | `inject_csv.sh --dry-run` sur `fc-lamp01.csv`, avant le marquage : chargement, contrôles et INSERT, puis annulation |
 | job `fc_code_emails` | non posé, rien n'est écrit dans Redis |
 
 Ce qui ferait échouer un passage réel le fait échouer aussi : un code apparié à deux candidats,
@@ -245,6 +273,8 @@ dossier par défaut), et rien n'y est effacé :
 ```text
 run/
 ├── passages.log                        une ligne par passage, quelle qu'en soit l'issue
+├── a-reprendre                         le passage dont les codes n'ont pas encore atteint
+│                                       la production et la base bénéficiaires
 ├── latest -> …                         le dernier passage
 ├── derniere-erreur -> …                le dernier passage en échec
 └── 2026-09-14T04-30-00/
@@ -257,10 +287,17 @@ run/
     ├── fc_2026_confirmed.csv           étape 3, appariés
     ├── fc_2026_non_apparies_ids.csv    étape 3
     ├── fc_2026_non_apparies.csv        étape 4
+    ├── fc_2026_cnaf_candidats.csv      complément CNAF, lignes CNAF lues dans le lamp
+    ├── fc_2026_non_apparies_cnaf.csv   complément CNAF, entrée de l'étape 5
+    ├── fc_2026_cnaf_enrichissement.csv complément CNAF, verdict de chaque ligne CAF
+    ├── cnaf/fc_2026_confirmed.csv      complément CNAF, codes existants redonnés
     ├── fc-with-codes.csv               étape 5
     ├── fc_2026_writeback.csv           étape 6
     ├── fc-prod.csv                     étape 6, copie exacte du fichier déposé
-    └── fc-lamp01.csv                   étape 6, reporté dans la base bénéficiaires
+    ├── fc-lamp01.csv                   étape 6, reporté dans la base bénéficiaires
+    ├── depose                          chemin du fichier déposé
+    ├── en-production                   où l'injecteur l'a rangé dans succes/
+    └── lamp01                          témoin du report dans la base bénéficiaires
 ```
 
 Horodaté à la seconde, là où les notebooks s'en tiennent au jour : une cron peut passer plusieurs
@@ -381,6 +418,87 @@ réunit pas (tous les prénoms côté FranceConnect, ceux de la caisse côté qu
 reste `eligible_pending` et retrouve par l'INE, au passage suivant, le code servi à l'autre — le
 même mécanisme que pour les deux parents d'un même enfant.
 
+## Complément CNAF — avant la génération des codes
+
+API Particulier ne donne ni numéro d'allocataire, ni caisse, ni adresse. Un code CAF fabriqué
+ici partait donc vers LCA et le lamp sans matricule, sans `code_organisme` et avec une adresse
+vide. La cron cherche maintenant chaque non-apparié CAF (`jeune`, `AEEH`, `AAH`) dans les deux
+fichiers CNAF bruts, chargés une fois pour toutes dans la table `cnaf_fichiers_bruts` du lamp.
+Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
+
+- **`export_cnaf_candidats.sql`** sort les lignes CNAF nées le jour d'un non-apparié CAF.
+- **`fc_pipeline.py enrich-cnaf`** ([cnaf_enrichment_lib.py](cnaf_enrichment_lib.py)) applique
+  le matching de l'export CNAF des inscrits.
+  - Il compare les cinq champs d'identité : nom, prénom et date de naissance du bénéficiaire,
+    nom et prénom de l'allocataire. Une date de naissance de l'allocataire, une qualité ou un
+    genre contradictoires écartent la paire.
+  - Il essaie les deux noms de l'enfant et ceux de l'allocataire, puis le conjoint qu'a déclaré
+    la CAF.
+- **Seul un verdict `unique`** complète la ligne. Le JSON `allocataire` reçoit `matricule` (sur
+  7 chiffres) et `code_organisme`. `adresse_allocataire` devient l'adresse CNAF. Le nom et le
+  prénom restent ceux de FranceConnect, car `match_beneficiaires.sql` en a besoin pour
+  retrouver ces codes.
+- **`ambigu` et `aucun`** partent comme avant.
+
+Le journal compte :
+- les candidats CAF, les complétés, les ambigus et les `aucun` ;
+- les enfants retrouvés dont l'allocataire ne correspond pas ;
+- les complétés par le conjoint ;
+- `codes_redonnes` : l'enfant a déjà un code CAF sous ce matricule, que
+  `match_beneficiaires.sql` n'a pas retrouvé. Il ne reçoit pas de second code : son plus ancien
+  code existant (`id_psp_en_base` du rapport, le plus ancien d'abord) part dans
+  `cnaf/fc_2026_confirmed.csv`. La cron le marque `eligible_confirmed` avec
+  `writeback_confirmed.sql`, comme un apparié de l'étape 4, et le contrôle de
+  `check_confirmed.sql` doit rendre 0. Rien n'est déposé en production ni injecté dans le lamp
+  pour lui : son code y est déjà. L'historique porte `rapprochement: cnaf` ;
+- `a_coder` : les non-appariés qui passent à l'étape 5.
+
+Le complément passe **avant** `codes`, donc un échec ne coûte aucun code. Une table
+`cnaf_fichiers_bruts` vide arrête aussi le passage.
+
+### Mesurer les faux positifs avant de redonner le code existant
+
+Pour redonner son code existant à un enfant `deja_en_base` au lieu de lui en fabriquer un
+second, le matching du complément, plus souple que `match_beneficiaires.sql`, ne doit jamais
+pointer vers un autre enfant. [diagnostic_cnaf_faux_positifs.py](diagnostic_cnaf_faux_positifs.py)
+le mesure sur tous les passages passés de `run/`. Sur ceux de la campagne 2026 jusqu'en
+décembre, tous les faux positifs étaient `faux_positif_meme_enfant` : c'est ce qui a permis de
+redonner le code (`codes_redonnes`, plus haut). Depuis, un enfant à qui la cron a redonné son
+code apparaît en `doublon_probable` dans les passages suivants.
+
+Le diagnostic distingue deux cas :
+
+- **Appariés par `match_beneficiaires.sql`** : leur code est connu, c'est la vérité terrain. On
+  rejoue le complément et on compare : `concorde` (même code) ou `faux_positif` (un autre code).
+  Un `faux_positif` est ensuite détaillé en lisant les deux codes dans `beneficiaires` :
+  - `faux_positif_meme_enfant` : les deux codes portent le même enfant (même date de naissance,
+    noms et prénoms inclus l'un dans l'autre). Il avait déjà deux codes, le complément ne se
+    trompe pas ;
+  - `faux_positif_autre_enfant` : un autre enfant. **C'est le vrai faux positif**, compté par
+    `taux_faux_positifs_autre_enfant`, qui doit être nul ;
+  - `faux_positif_code_introuvable` : un des deux codes n'est plus en base.
+- **Non appariés** : `doublon_probable` liste ceux que le complément relie à un code existant.
+  C'est exactement ce que l'option « redonner le code » leur aurait rendu. Le plus ancien de ces
+  codes est daté par rapport au passage :
+  - `doublon_probable_manque` : il existait déjà, `match_beneficiaires.sql` l'a manqué ;
+  - `doublon_probable_posterieur` : il a été créé après, par un fichier injecté plus tard ;
+  - `doublon_probable_date_inconnue` : `created_at` vide.
+
+  Ils n'ont pas de vérité terrain : les relire à la main dans `revue.csv`, identité
+  FranceConnect et identité CNAF côte à côte, avec l'identité et la date du code apparié.
+
+```bash
+cd data && source .venv/bin/activate
+read -rsp 'LAMP_DB_PASSWORD : ' PGPASSWORD && export PGPASSWORD && echo
+PGHOST=127.0.0.1 PGPORT=55432 PGUSER=u_passsport PGDATABASE=passsport \
+  python 2026/partners/franceconnect/diagnostic_cnaf_faux_positifs.py
+```
+
+Il ne lit que lamp01, avec la requête de la cron, et n'écrit rien en base. Les comptes
+s'affichent sans donnée nominative. `rapport.csv` (tous les bénéficiaires CAF) et `revue.csv`
+restent dans `run/diagnostic-cnaf-<horodatage>/`. Ce dossier est ignoré par git et lisible
+par son seul propriétaire.
+
 ## Étape 3 — génération des codes
 
 `../generate_new_codes.ipynb`, avec `SOURCE = 'FC'` dans la cellule de configuration. Rien
@@ -459,12 +577,16 @@ FC_WITH_CODES_PATHFILE_2026="./2026/partners/franceconnect/AAAA-MM-JJ-fc-with-co
 Ce dont la cron a besoin en plus, à ajouter au même `data/.env` sur la machine (jamais
 versionné, `data/.gitignore` couvre déjà `.env*`). Les valeurs déjà présentes dans
 l'environnement l'emportent sur ce fichier, ce qui permet un passage d'essai avec un dossier
-de dépôt détourné — `FC_PROD_DROP_DIR=/tmp/fc-drop ./run_fc_pipeline.sh`.
+de dépôt détourné — `FC_PROD_DROP_DIR=/tmp/fc-drop ./run_fc_pipeline.sh`. Aucun injecteur n'y
+range le fichier : le déplacer à la main dans `/tmp/fc-drop/succes/` dans les
+`FC_ATTENTE_PROD_MIN` minutes, faute de quoi le passage s'arrête et laisse `run/a-reprendre`.
 
 ```bash
 SCALINGO_APP="<application hébergeant la base>"   # obligatoire
 SCALINGO_API_TOKEN="<jeton>"                      # pour un scalingo non interactif
 FC_PROD_DROP_DIR="/nfs/run"                       # où le CSV final est déposé
+FC_ATTENTE_PROD_MIN="20"                          # attente max de succes/ ou failed/, par passage
+FC_ATTENTE_PAS_S="30"                             # secondes entre deux regards
 FC_TUNNEL_PORT="10000"                            # port local du tunnel Postgres
 FC_REDIS_TUNNEL_PORT="10001"                      # port local du tunnel Redis (job courriel)
 FC_CODE_EMAILS_DRY_RUN="1"                        # essai : job courriel posé en dry-run
@@ -477,12 +599,14 @@ FC_LOCK_FILE="/tmp/pass-sport-fc.lock"            # verrou anti-chevauchement
 Les deux write-backs posent `eligible_confirmed` et le code : le site affiche celui-ci tout de
 suite, et l'attestation PDF est servie. Seule l'action d'historique distingue un code
 **fabriqué** (`psp.code_writeback`, étape 6) d'un code **retrouvé** (`psp.code_match_base`,
-étape 4).
+étape 4, ou complément CNAF). Son `response_payload.rapprochement` dit lequel des deux l'a
+retrouvé : `base` ou `cnaf`.
 
 L'envoi par courriel n'est pas dans ce dossier : c'est le job `fc_code_emails` du worker
 ([worker/src/jobs/fc-code-emails.ts](../../../../worker/src/jobs/fc-code-emails.ts)), que
-`run_fc_pipeline.sh` pose sur sa queue en fin de passage, à travers un second tunnel, vers le
-Redis de Scalingo. Il ramasse toute ligne FranceConnect à `eligible_confirmed` portant un code
+`run_fc_pipeline.sh` pose sur sa queue en fin de passage, une fois les codes du passage rangés
+par la production dans `succes/` et reportés dans la base bénéficiaires, à travers un second
+tunnel, vers le Redis de Scalingo. Il ramasse toute ligne FranceConnect à `eligible_confirmed` portant un code
 et pas encore d'`email_kind`, sans distinguer les deux issues du rapprochement.
 
 Le template dépend de l'aide, que la colonne `situation` retient désormais — le worker l'écrit à
