@@ -19,7 +19,7 @@ export const visitorReasons = {
   'fc-aah': `Je perçois l'AAH et je n'arrive pas à obtenir mon code`,
   'fc-aeeh': `Je perçois l'AEEH pour mon enfant (6-19 ans) et je n'arrive pas à obtenir mon code`,
   'fc-boursier': `Je suis étudiant boursier, j'ai une question`,
-  'benef-supprime': `J’ai supprimé par erreur l’e-mail contenant mon code pass Sport`,
+  'benef-other': `Autre`,
 };
 
 const proReasons = {

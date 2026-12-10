@@ -5,7 +5,7 @@ export const CONTACT_REASONS = [
   'fc-aah',
   'fc-aeeh',
   'fc-boursier',
-  'benef-supprime',
+  'benef-other',
   'club-aije-droit',
   'club-eligible',
   'club-paiement-phase1',
