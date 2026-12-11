@@ -460,3 +460,126 @@ def test_same_seed_gives_the_same_sample():
 
     assert first.equals(lib.sample_output(df_export, n=10, seed=1))
     assert not first.equals(lib.sample_output(df_export, n=10, seed=2))
+
+
+def _unmatched(*rows):
+    """cnaf-non-retrouves rows: (id_psp, motif[, situation]), situation 'jeune' by default."""
+    return pd.DataFrame([{'inscription_id': str(i), 'beneficiaire_id': str(i), 'id_psp': row[0],
+                          'situation': row[2] if len(row) > 2 else 'jeune', 'motif': row[1]}
+                         for i, row in enumerate(rows, start=1)],
+                        columns=lib.UNMATCHED_COLUMNS)
+
+
+ENFANTS_QF = ('[{"nom_naissance": "VORTAPIX", "nom_usage": "", "prenoms": "QUORVANE", '
+              '"date_naissance": "03/02/2012", "sexe": "M"}, '
+              '{"nom_naissance": "VORTAPIX", "nom_usage": "", "prenoms": "ZELMIRA", '
+              '"date_naissance": "2015-09-21", "sexe": "F"}]')
+
+
+def _worker(id_psp, **overrides):
+    """A row of cnaf_non_retrouves_fc_export.sql: a child code with the CAF's answer."""
+    return {
+        'id_psp': id_psp, 'source': 'enfant', 'enfant_nom': 'VORTAPIX',
+        'enfant_prenom': 'QUORVANE', 'enfant_date_naissance': '2012-02-03', 'qf_enfants': ENFANTS_QF,
+        'fc_nom_naissance': 'KLUMEDOR', 'fc_nom_usage': 'VORTAPIX', 'fc_prenoms': 'TRASPELINE',
+        'fc_date_naissance': '1984-07-14', 'fc_genre': 'female', 'fc_code_insee_naissance': '14047',
+        'fc_code_pays_naissance': '99100', 'fc_courriel': 'traspeline@exemple.invalid',
+        'qf_fournisseur': 'CNAF', 'qf_valeur': '642', 'qf_annee': '2026', 'qf_mois': '8',
+        'adresse_destinataire': 'MME KLUMEDOR TRASPELINE', 'adresse_complement_information': '',
+        'adresse_complement_information_geographique': 'RESIDENCE DES ZORBALES',
+        'adresse_numero_libelle_voie': '12 RUE DU PLOMANTIN', 'adresse_lieu_dit': '',
+        'adresse_code_postal_ville': '75001 VILLEZORAN', 'adresse_pays': 'FRANCE',
+        'allocataire_1_nom_naissance': 'KLUMEDOR', 'allocataire_1_nom_usage': 'VORTAPIX',
+        'allocataire_1_prenoms': 'TRASPELINE', 'allocataire_1_date_naissance': '14/07/1984',
+        'allocataire_1_sexe': 'F', 'allocataire_2_nom_naissance': 'VORTAPIX',
+        'allocataire_2_nom_usage': '', 'allocataire_2_prenoms': 'GALMIREN',
+        'allocataire_2_date_naissance': '1982-11-17', 'allocataire_2_sexe': 'M',
+    } | overrides
+
+
+def _workers(*rows):
+    return pd.DataFrame(list(rows), columns=lib.WORKER_COLUMNS)
+
+
+def test_non_retrouves_columns_are_the_requested_ones():
+    assert len(lib.NON_RETROUVES_COLUMNS) == 36
+    assert lib.NON_RETROUVES_COLUMNS[:4] == ['id_psp', 'situation', 'fc_nom_naissance', 'fc_nom_usage']
+    assert lib.NON_RETROUVES_COLUMNS[-5:] == [
+        'enfant_nom_naissance', 'enfant_nom_usage', 'enfant_prenoms', 'enfant_date_naissance',
+        'enfant_sexe']
+
+
+def test_population_keeps_one_code_per_inscrit_without_matricule():
+    df_unmatched = _unmatched(('26-ZZZZ-AAAB', 'aucun'), ('26-ZZZZ-AAAB', 'aucun'),
+                              ('26-ZZZZ-AAAC', lib.MOTIF_NOT_FOUND), ('', 'ambigu'),
+                              ('26-ZZZZ-AAAD', 'ambigu', 'AEEH'), ('26-ZZZZ-AAAE', 'aucun', 'AAH'))
+
+    df_population = lib.non_retrouves_population(df_unmatched)
+
+    assert df_population.values.tolist() == [
+        ['26-ZZZZ-AAAB', 'QF', 'aucun'], ['26-ZZZZ-AAAD', 'AEEH', 'ambigu'],
+        ['26-ZZZZ-AAAE', 'AAH', 'aucun'],
+    ]
+
+
+def test_rows_carry_the_worker_fields_and_the_childs_entry_with_iso_dates():
+    df_population = lib.non_retrouves_population(_unmatched(('26-ZZZZ-AAAB', 'aucun')))
+
+    df_rows = lib.non_retrouves_rows(df_population, _workers(_worker('26-ZZZZ-AAAB')))
+
+    expected = {'situation': 'QF'} | {column: value for column, value in _worker('26-ZZZZ-AAAB').items()
+                                      if column in lib.NON_RETROUVES_COLUMNS} | {
+        'allocataire_1_date_naissance': '1984-07-14',
+        'enfant_nom_naissance': 'VORTAPIX', 'enfant_nom_usage': '', 'enfant_prenoms': 'QUORVANE',
+        'enfant_date_naissance': '2012-02-03', 'enfant_sexe': 'M', 'motif': 'aucun',
+    }
+    assert list(df_rows.columns) == [*lib.NON_RETROUVES_COLUMNS, 'motif']
+    assert df_rows.iloc[0].to_dict() == expected
+
+
+def test_child_is_found_by_its_usage_name_and_left_empty_without_an_entry_or_on_a_self_code():
+    enfants = ('[{"nom_naissance": "KLUMEDOR", "nom_usage": "VORTAPIX", "prenoms": "QUORVANE", '
+               '"date_naissance": "2012-02-03", "sexe": "M"}]')
+    df_population = lib.non_retrouves_population(_unmatched(
+        ('26-ZZZZ-AAAB', 'aucun'), ('26-ZZZZ-AAAC', 'aucun'), ('26-ZZZZ-AAAD', 'aucun'),
+        ('26-ZZZZ-AAAE', 'aucun')))
+    df_worker = _workers(
+        _worker('26-ZZZZ-AAAB', qf_enfants=enfants),
+        _worker('26-ZZZZ-AAAC', enfant_prenom='PLINDOVAR', fc_prenoms='B'),
+        _worker('26-ZZZZ-AAAD', source='self', enfant_nom='', enfant_prenom='',
+                enfant_date_naissance='', fc_prenoms='C'),
+        _worker('26-ZZZZ-AAAE', qf_enfants='', qf_fournisseur='', fc_prenoms='D'),
+    )
+
+    df_rows = lib.non_retrouves_rows(df_population, df_worker)
+
+    assert df_rows[['enfant_nom_naissance', 'enfant_nom_usage', 'enfant_sexe']].values.tolist() == [
+        ['KLUMEDOR', 'VORTAPIX', 'M'], ['', '', ''], ['', '', ''], ['', '', ''],
+    ]
+
+
+def test_codes_unknown_to_the_worker_are_left_out():
+    df_population = lib.non_retrouves_population(_unmatched(
+        ('26-ZZZZ-AAAB', 'aucun'), ('26-ZZZZ-AAAC', 'aucun'), ('26-ZZZZ-AAAD', 'ambigu')))
+    df_worker = _workers(_worker('26-ZZZZ-AAAB'), _worker('26-ZZZZ-AAAC'))
+
+    df_rows = lib.non_retrouves_rows(df_population, df_worker)
+
+    assert df_rows[['id_psp', 'motif']].values.tolist() == [['26-ZZZZ-AAAB', 'aucun'], ['26-ZZZZ-AAAC', 'aucun']]
+
+
+def test_non_retrouves_sample_has_the_requested_columns_every_motif_and_is_reproducible():
+    motifs = ['aucun'] * 30 + ['ambigu'] * 8 + [lib.MOTIF_OTHER_ALLOCATAIRE, lib.MOTIF_NOT_IN_FC_EXPORT]
+    codes = [f"26-ZZZZ-{chr(65 + b // 26)}{chr(65 + b % 26)}AA" for b in range(len(motifs))]
+    df_rows = lib.non_retrouves_rows(
+        lib.non_retrouves_population(_unmatched(*zip(codes, motifs))),
+        _workers(*[_worker(code, fc_prenoms=f"TRASPELINE{code[-4:]}") for code in codes]))
+
+    df_sample = lib.sample_non_retrouves(df_rows, n=10)
+
+    assert len(df_sample) == 10
+    assert list(df_sample.columns) == lib.NON_RETROUVES_COLUMNS
+    assert df_sample['fc_prenoms'].is_monotonic_increasing
+    drawn = df_sample.merge(df_rows, on=lib.NON_RETROUVES_COLUMNS)
+    assert set(drawn['motif']) == set(motifs)
+    assert df_sample.equals(lib.sample_non_retrouves(df_rows, n=10))
