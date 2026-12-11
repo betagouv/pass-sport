@@ -463,10 +463,10 @@ def test_same_seed_gives_the_same_sample():
 
 
 def _unmatched(*rows):
-    """cnaf-non-retrouves rows: (id_psp, motif)."""
-    return pd.DataFrame([{'inscription_id': str(i), 'beneficiaire_id': str(i), 'id_psp': id_psp,
-                          'situation': 'jeune', 'motif': motif}
-                         for i, (id_psp, motif) in enumerate(rows, start=1)],
+    """cnaf-non-retrouves rows: (id_psp, motif[, situation]), situation 'jeune' by default."""
+    return pd.DataFrame([{'inscription_id': str(i), 'beneficiaire_id': str(i), 'id_psp': row[0],
+                          'situation': row[2] if len(row) > 2 else 'jeune', 'motif': row[1]}
+                         for i, row in enumerate(rows, start=1)],
                         columns=lib.UNMATCHED_COLUMNS)
 
 
@@ -502,8 +502,8 @@ def _workers(*rows):
 
 
 def test_non_retrouves_columns_are_the_requested_ones():
-    assert len(lib.NON_RETROUVES_COLUMNS) == 34
-    assert lib.NON_RETROUVES_COLUMNS[:3] == ['fc_nom_naissance', 'fc_nom_usage', 'fc_prenoms']
+    assert len(lib.NON_RETROUVES_COLUMNS) == 36
+    assert lib.NON_RETROUVES_COLUMNS[:4] == ['id_psp', 'situation', 'fc_nom_naissance', 'fc_nom_usage']
     assert lib.NON_RETROUVES_COLUMNS[-5:] == [
         'enfant_nom_naissance', 'enfant_nom_usage', 'enfant_prenoms', 'enfant_date_naissance',
         'enfant_sexe']
@@ -512,11 +512,14 @@ def test_non_retrouves_columns_are_the_requested_ones():
 def test_population_keeps_one_code_per_inscrit_without_matricule():
     df_unmatched = _unmatched(('26-ZZZZ-AAAB', 'aucun'), ('26-ZZZZ-AAAB', 'aucun'),
                               ('26-ZZZZ-AAAC', lib.MOTIF_NOT_FOUND), ('', 'ambigu'),
-                              ('26-ZZZZ-AAAD', 'ambigu'))
+                              ('26-ZZZZ-AAAD', 'ambigu', 'AEEH'), ('26-ZZZZ-AAAE', 'aucun', 'AAH'))
 
     df_population = lib.non_retrouves_population(df_unmatched)
 
-    assert df_population.values.tolist() == [['26-ZZZZ-AAAB', 'aucun'], ['26-ZZZZ-AAAD', 'ambigu']]
+    assert df_population.values.tolist() == [
+        ['26-ZZZZ-AAAB', 'QF', 'aucun'], ['26-ZZZZ-AAAD', 'AEEH', 'ambigu'],
+        ['26-ZZZZ-AAAE', 'AAH', 'aucun'],
+    ]
 
 
 def test_rows_carry_the_worker_fields_and_the_childs_entry_with_iso_dates():
@@ -524,8 +527,8 @@ def test_rows_carry_the_worker_fields_and_the_childs_entry_with_iso_dates():
 
     df_rows = lib.non_retrouves_rows(df_population, _workers(_worker('26-ZZZZ-AAAB')))
 
-    expected = {column: value for column, value in _worker('26-ZZZZ-AAAB').items()
-                if column in lib.NON_RETROUVES_COLUMNS} | {
+    expected = {'situation': 'QF'} | {column: value for column, value in _worker('26-ZZZZ-AAAB').items()
+                                      if column in lib.NON_RETROUVES_COLUMNS} | {
         'allocataire_1_date_naissance': '1984-07-14',
         'enfant_nom_naissance': 'VORTAPIX', 'enfant_nom_usage': '', 'enfant_prenoms': 'QUORVANE',
         'enfant_date_naissance': '2012-02-03', 'enfant_sexe': 'M', 'motif': 'aucun',
@@ -555,15 +558,14 @@ def test_child_is_found_by_its_usage_name_and_left_empty_without_an_entry_or_on_
     ]
 
 
-def test_codes_unknown_to_the_worker_are_left_out_and_same_rows_written_once():
+def test_codes_unknown_to_the_worker_are_left_out():
     df_population = lib.non_retrouves_population(_unmatched(
         ('26-ZZZZ-AAAB', 'aucun'), ('26-ZZZZ-AAAC', 'aucun'), ('26-ZZZZ-AAAD', 'ambigu')))
     df_worker = _workers(_worker('26-ZZZZ-AAAB'), _worker('26-ZZZZ-AAAC'))
 
     df_rows = lib.non_retrouves_rows(df_population, df_worker)
 
-    assert len(df_rows) == 1
-    assert df_rows.loc[0, 'motif'] == 'aucun'
+    assert df_rows[['id_psp', 'motif']].values.tolist() == [['26-ZZZZ-AAAB', 'aucun'], ['26-ZZZZ-AAAC', 'aucun']]
 
 
 def test_non_retrouves_sample_has_the_requested_columns_every_motif_and_is_reproducible():

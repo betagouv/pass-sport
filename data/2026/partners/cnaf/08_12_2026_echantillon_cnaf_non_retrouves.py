@@ -14,7 +14,8 @@ FC_DATABASE_URL; psql runs the query.
 
 1000 rows are drawn among the codes the worker knows, at least one per motif, the rest in
 proportion (cnaf_inscrits_lib.sample_non_retrouves), with a fixed seed, in
-cnaf_inscrits_lib.NON_RETROUVES_COLUMNS. They are written to
+cnaf_inscrits_lib.NON_RETROUVES_COLUMNS: the code and the situation of the inscription (QF, AEEH,
+AAH), then what the worker knows. They are written to
 cnaf-echantillon-non-retrouves-<timestamp>.csv, next to the input.
 """
 
@@ -102,6 +103,9 @@ def main() -> None:
         'echantillon': drawn.value_counts(),
         'population': df_rows['motif'].value_counts(),
     }).to_string())
+
+    print("\nRows drawn by situation:")
+    print(df_sample['situation'].value_counts().to_string())
 
     print("\nFilled fields in the sample:")
     print((df_sample != '').sum().to_string())

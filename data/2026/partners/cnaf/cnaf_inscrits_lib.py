@@ -86,10 +86,10 @@ SAMPLE_SEED = 2026
 
 QF_PERSONNE_FIELDS = ['nom_naissance', 'nom_usage', 'prenoms', 'date_naissance', 'sexe']
 
-# The sample of the inscrits without a matricule found nowhere: what the FranceConnect worker knows
-# of each code. fc_ is the identity the parent FranceConnected with; qf_, adresse_ and
-# allocataire_ the CAF's quotient_familial answer; enfant_ the inscrit as that answer lists it.
-NON_RETROUVES_COLUMNS = [
+# What the FranceConnect worker knows of each code. fc_ is the identity the parent FranceConnected
+# with; qf_, adresse_ and allocataire_ the CAF's quotient_familial answer; enfant_ the inscrit as
+# that answer lists it.
+WORKER_FIELDS = [
     'fc_nom_naissance', 'fc_nom_usage', 'fc_prenoms', 'fc_date_naissance', 'fc_genre',
     'fc_code_insee_naissance', 'fc_code_pays_naissance', 'fc_courriel',
     'qf_fournisseur', 'qf_valeur', 'qf_annee', 'qf_mois',
@@ -100,12 +100,19 @@ NON_RETROUVES_COLUMNS = [
     *[f"enfant_{field}" for field in QF_PERSONNE_FIELDS],
 ]
 
+# The sample of the inscrits without a matricule found nowhere: their code and situation as the
+# inscription records them (SITUATION_LABELS), then WORKER_FIELDS.
+NON_RETROUVES_COLUMNS = ['id_psp', 'situation', *WORKER_FIELDS]
+
+# The QF route is 'jeune' in LCA.
+SITUATION_LABELS = {'jeune': 'QF'}
+
 # cnaf_non_retrouves_fc_export.sql's output: every column above but enfant_, which is picked from
 # qf_enfants with the child's identity in the worker (enfant_nom, enfant_prenom,
 # enfant_date_naissance, empty on a 'self' code).
 WORKER_COLUMNS = [
     'id_psp', 'source', 'enfant_nom', 'enfant_prenom', 'enfant_date_naissance', 'qf_enfants',
-    *[column for column in NON_RETROUVES_COLUMNS if not column.startswith('enfant_')],
+    *[column for column in WORKER_FIELDS if not column.startswith('enfant_')],
 ]
 
 QF_DATE_COLUMNS = ['allocataire_1_date_naissance', 'allocataire_2_date_naissance', 'enfant_date_naissance']
@@ -410,14 +417,16 @@ def sample_output(df_output: pd.DataFrame, n: int = SAMPLE_SIZE, seed: int = SAM
 
 
 def non_retrouves_population(df_unmatched: pd.DataFrame) -> pd.DataFrame:
-    """The code and motif of the inscrits without a matricule the export did not find.
+    """The code, situation (SITUATION_LABELS) and motif of the inscrits without a matricule the
+    export did not find.
 
     df_unmatched is the export's cnaf-non-retrouves file: its MOTIF_NOT_FOUND rows had a
     matricule and are left out, and so is a row without a code, which the worker cannot know.
     """
     df = df_unmatched[(df_unmatched['motif'] != MOTIF_NOT_FOUND)
                       & (df_unmatched['id_psp'].str.strip() != '')]
-    return df.drop_duplicates(subset='id_psp')[['id_psp', 'motif']].reset_index(drop=True)
+    df = df.drop_duplicates(subset='id_psp')[['id_psp', 'situation', 'motif']]
+    return df.assign(situation=df['situation'].replace(SITUATION_LABELS)).reset_index(drop=True)
 
 
 def _enfant_qf(row: dict) -> dict:
@@ -439,9 +448,7 @@ def non_retrouves_rows(df_population: pd.DataFrame, df_worker: pd.DataFrame) -> 
     df = df.assign(**{f"enfant_{field}": enfants[field].map(clean_fc_lib._texte)
                       for field in QF_PERSONNE_FIELDS})
     df[QF_DATE_COLUMNS] = df[QF_DATE_COLUMNS].apply(lambda dates: dates.map(clean_fc_lib._to_iso_birthdate))
-    # Two codes with the same answers would give the very same row: written once
-    return (df[[*NON_RETROUVES_COLUMNS, 'motif']]
-            .drop_duplicates(subset=NON_RETROUVES_COLUMNS).reset_index(drop=True))
+    return df[[*NON_RETROUVES_COLUMNS, 'motif']].reset_index(drop=True)
 
 
 def sample_non_retrouves(df_rows: pd.DataFrame, n: int = SAMPLE_SIZE,
