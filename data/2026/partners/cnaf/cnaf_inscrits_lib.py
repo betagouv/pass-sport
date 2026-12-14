@@ -18,19 +18,30 @@ quotient_familial answer is tried as a second allocataire persona, as the France
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
 allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
-07_12_2026_echantillon_cnaf_inscrits.py.
+07_12_2026_echantillon_cnaf_inscrits.py. non_retrouves_population, non_retrouves_rows and
+sample_non_retrouves draw the one of the inscrits without a matricule found nowhere, by
+08_12_2026_echantillon_cnaf_non_retrouves.py, with what the FranceConnect worker knows of them.
 
 Used by 25_11_2026_export_cnaf_inscrits.py. Functions are pure, like the rest of the partner
 libs. See test_cnaf_inscrits_lib.py.
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-import clean_cnaf_lib as cnaf
-import cnaf_matricule_fc_lca_matching as fc
-import partners_lib as partners
-from utils.data_utils import unaccent_and_upper
+# clean_fc_lib sits in the franceconnect sibling folder.
+_FRANCECONNECT_DIR = str(Path(__file__).resolve().parent.parent / 'franceconnect')
+if _FRANCECONNECT_DIR not in sys.path:
+    sys.path.append(_FRANCECONNECT_DIR)
+
+import clean_cnaf_lib as cnaf  # noqa: E402
+import clean_fc_lib  # noqa: E402
+import cnaf_matricule_fc_lca_matching as fc  # noqa: E402
+import partners_lib as partners  # noqa: E402
+from utils.data_utils import unaccent_and_upper  # noqa: E402
 
 INSCRITS_ORGANISME = 'CAF'
 
@@ -72,6 +83,40 @@ CONJOINT_COLUMNS = [
 
 SAMPLE_SIZE = 1000
 SAMPLE_SEED = 2026
+
+QF_PERSONNE_FIELDS = ['nom_naissance', 'nom_usage', 'prenoms', 'date_naissance', 'sexe']
+
+# What the FranceConnect worker knows of each code. fc_ is the identity the parent FranceConnected
+# with; qf_, adresse_ and allocataire_ the CAF's quotient_familial answer; enfant_ the inscrit as
+# that answer lists it.
+WORKER_FIELDS = [
+    'fc_nom_naissance', 'fc_nom_usage', 'fc_prenoms', 'fc_date_naissance', 'fc_genre',
+    'fc_code_insee_naissance', 'fc_code_pays_naissance', 'fc_courriel',
+    'qf_fournisseur', 'qf_valeur', 'qf_annee', 'qf_mois',
+    'adresse_destinataire', 'adresse_complement_information',
+    'adresse_complement_information_geographique', 'adresse_numero_libelle_voie',
+    'adresse_lieu_dit', 'adresse_code_postal_ville', 'adresse_pays',
+    *[f"allocataire_{rang}_{field}" for rang in (1, 2) for field in QF_PERSONNE_FIELDS],
+    *[f"enfant_{field}" for field in QF_PERSONNE_FIELDS],
+]
+
+# The sample of the inscrits without a matricule found nowhere: their code and situation as the
+# inscription records them (SITUATION_LABELS), then WORKER_FIELDS.
+NON_RETROUVES_COLUMNS = ['id_psp', 'situation', *WORKER_FIELDS]
+
+# The QF route is 'jeune' in LCA.
+SITUATION_LABELS = {'jeune': 'QF'}
+
+# cnaf_non_retrouves_fc_export.sql's output: every column above but enfant_, which is picked from
+# qf_enfants with the child's identity in the worker (enfant_nom, enfant_prenom,
+# enfant_date_naissance, empty on a 'self' code).
+WORKER_COLUMNS = [
+    'id_psp', 'source', 'enfant_nom', 'enfant_prenom', 'enfant_date_naissance', 'qf_enfants',
+    *[column for column in WORKER_FIELDS if not column.startswith('enfant_')],
+]
+
+QF_DATE_COLUMNS = ['allocataire_1_date_naissance', 'allocataire_2_date_naissance', 'enfant_date_naissance']
+NON_RETROUVES_SORT = ['fc_nom_naissance', 'fc_prenoms', 'fc_date_naissance', 'enfant_prenoms']
 
 VIA_CONJOINT_COLUMNS = ['inscription_id', 'beneficiaire_id', 'id_psp', 'situation', 'MATRICULE', 'CODORG']
 
@@ -322,12 +367,12 @@ def via_conjoint_report(df_inscrits: pd.DataFrame, df_matched: pd.DataFrame) -> 
             [VIA_CONJOINT_COLUMNS])
 
 
-def format_output(df_matched: pd.DataFrame) -> pd.DataFrame:
-    """OUTPUT_COLUMNS, with no duplicate rows, sorted by caisse.
+def format_output(df_matched: pd.DataFrame, columns: list = OUTPUT_COLUMNS) -> pd.DataFrame:
+    """columns, with no duplicate rows, sorted by caisse.
 
     CODORG is sorted as a number, so '21' comes before '143'.
     """
-    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[OUTPUT_COLUMNS].drop_duplicates()
+    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns].drop_duplicates()
     return (df.assign(_codorg=pd.to_numeric(df['CODORG'], errors='coerce'))
               .sort_values(['_codorg', 'CODORG', 'MATRICULE', 'NOM_BENEF', 'PRENOMENF'],
                            kind='stable')
@@ -355,13 +400,61 @@ def allocate_sample(counts: pd.Series, n: int) -> pd.Series:
     return allocation + 1
 
 
+def _draw(df: pd.DataFrame, group_column: str, n: int, seed: int) -> pd.DataFrame:
+    """n rows of df, at least one per group_column value, in proportion to each group's size."""
+    allocation = allocate_sample(df[group_column].value_counts(sort=False), n)
+    rng = np.random.default_rng(seed)
+    return pd.concat([group.sample(n=int(allocation[value]), random_state=rng)
+                      for value, group in df.groupby(group_column, sort=True)])
+
+
 def sample_output(df_output: pd.DataFrame, n: int = SAMPLE_SIZE, seed: int = SAMPLE_SEED) -> pd.DataFrame:
     """n rows of format_output's export, at least one per CODORG, in proportion to each caisse.
 
     The draw is reproducible for a given seed. The sample is sorted as the export is.
     """
-    allocation = allocate_sample(df_output['CODORG'].value_counts(sort=False), n)
-    rng = np.random.default_rng(seed)
-    df = pd.concat([group.sample(n=int(allocation[codorg]), random_state=rng)
-                    for codorg, group in df_output.groupby('CODORG', sort=True)])
-    return format_output(df)
+    return format_output(_draw(df_output, 'CODORG', n, seed))
+
+
+def non_retrouves_population(df_unmatched: pd.DataFrame) -> pd.DataFrame:
+    """The code, situation (SITUATION_LABELS) and motif of the inscrits without a matricule the
+    export did not find.
+
+    df_unmatched is the export's cnaf-non-retrouves file: its MOTIF_NOT_FOUND rows had a
+    matricule and are left out, and so is a row without a code, which the worker cannot know.
+    """
+    df = df_unmatched[(df_unmatched['motif'] != MOTIF_NOT_FOUND)
+                      & (df_unmatched['id_psp'].str.strip() != '')]
+    df = df.drop_duplicates(subset='id_psp')[['id_psp', 'situation', 'motif']]
+    return df.assign(situation=df['situation'].replace(SITUATION_LABELS)).reset_index(drop=True)
+
+
+def _enfant_qf(row: dict) -> dict:
+    """The child's entry in the CAF's enfants list, as the FranceConnect pipeline finds it."""
+    return clean_fc_lib._entree_qf_de_l_enfant(row) or {}
+
+
+def non_retrouves_rows(df_population: pd.DataFrame, df_worker: pd.DataFrame) -> pd.DataFrame:
+    """What the worker knows of each code of df_population, as NON_RETROUVES_COLUMNS plus motif.
+
+    df_worker is cnaf_non_retrouves_fc_export.sql's output (WORKER_COLUMNS). A code it lacks
+    has nothing to send and is left out. enfant_ is empty on a 'self' code or when no entry of
+    the CAF's answer matches the child. Its birthdates, JJ/MM/AAAA or ISO depending on the caisse,
+    all come out ISO.
+    """
+    df = df_population.merge(df_worker[WORKER_COLUMNS], on='id_psp')
+    enfants = pd.DataFrame([_enfant_qf(row) for row in df.to_dict('records')],
+                           index=df.index, columns=QF_PERSONNE_FIELDS)
+    df = df.assign(**{f"enfant_{field}": enfants[field].map(clean_fc_lib._texte)
+                      for field in QF_PERSONNE_FIELDS})
+    df[QF_DATE_COLUMNS] = df[QF_DATE_COLUMNS].apply(lambda dates: dates.map(clean_fc_lib._to_iso_birthdate))
+    return df[[*NON_RETROUVES_COLUMNS, 'motif']].reset_index(drop=True)
+
+
+def sample_non_retrouves(df_rows: pd.DataFrame, n: int = SAMPLE_SIZE,
+                         seed: int = SAMPLE_SEED) -> pd.DataFrame:
+    """n of non_retrouves_rows' rows, at least one per motif, in proportion to each, sorted by
+    FranceConnect identity. The motif is not written."""
+    return (_draw(df_rows, 'motif', n, seed)
+            .sort_values(NON_RETROUVES_SORT, kind='stable')[NON_RETROUVES_COLUMNS]
+            .reset_index(drop=True))
