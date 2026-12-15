@@ -1,13 +1,14 @@
 """Les étapes Python de la source FranceConnect, en bibliothèque et en ligne de commande.
 
 Le processus complet est décrit par README.md. Ses étapes Python vivent ici, derrière une
-CLI à cinq sous-commandes :
+CLI à six sous-commandes :
 
     python fc_pipeline.py clean          # étape 2 — export brut -> schéma PSP
     python fc_pipeline.py split-matched  # étape 2b — écarter les bénéficiaires déjà en base
     python fc_pipeline.py enrich-cnaf    # étape 2c — matricule, caisse et adresse CNAF
     python fc_pipeline.py codes          # étape 3 — un code par bénéficiaire
     python fc_pipeline.py writeback      # étape 4a — CSV de prod + couples pour le SQL
+    python fc_pipeline.py adresses-qf    # réparation — adresse QF des codes déjà fabriqués
 
 Ce module est le seul endroit où ces enchaînements existent : les notebooks du dossier
 l'appellent, et run_fc_pipeline.sh — le point d'entrée de la cron — aussi. Un passage
@@ -122,10 +123,10 @@ def clean(input_filepath, output_filepath, match_filepath=None, cnaf_extra_filep
 
     # Sérialisation des deux colonnes JSON du schéma de production. À faire AVANT le filtre
     # des lignes incomplètes : celui-ci supprime au passage les colonnes entièrement nulles,
-    # et sur cette source la charpente l'est (ni matricule, ni code organisme, ni téléphone,
-    # ni adresse postale — FranceConnect n'en fournit aucun).
+    # et sur cette source une partie de la charpente l'est (ni code organisme, ni téléphone —
+    # FranceConnect n'en fournit aucun ; ni adresse sans réponse quotient_familial).
     df = partners.add_allocataire_json_column(df, extra_fields=ALLOCATAIRE_EXTRA_FIELDS)
-    df = partners.add_adresse_allocataire_json_column(df)
+    df = partners.add_adresse_allocataire_json_column(df, extra_fields=fc.ADRESSE_EXTRA_FIELDS)
 
     # Retrait des colonnes de travail et de la charpente, désormais repliées dans les deux
     # colonnes JSON. eligibility_result_id survit : c'est la clé du write-back de l'étape 4.
@@ -369,6 +370,43 @@ def prod_filepath_for(with_codes_filepath) -> str:
     return str(with_codes_filepath).replace('-with-codes.csv', '-prod.csv')
 
 
+# --- Réparation : adresse QF des codes déjà fabriqués ------------------------------
+
+# Nom FIGÉ, attendu tel quel par reparation_adresse_qf_lamp01.sql et
+# reparation_adresse_qf_lca.sql, pour la même raison que WRITEBACK_FILENAME.
+ADRESSES_QF_FILENAME = 'fc_2026_adresses_qf.csv'
+
+
+def adresses_qf(worker_export_filepath, output_filepath) -> dict:
+    """The `id_psp;adresse_allocataire` couples of the codes this pipeline minted.
+
+    Reads export_adresses_qf.sql's output (CSV, comma) and builds each address exactly as
+    clean does for a new code. Codes whose answer yields an empty address are left out: there
+    is nothing to write for them.
+    """
+    df = pd.read_csv(worker_export_filepath, sep=',', encoding='utf-8', dtype=str,
+                     keep_default_na=False)
+    adresses = [
+        partners.to_json_adresse_without_null(fc.qf_adresse_columns(adresse),
+                                              extra_fields=fc.ADRESSE_EXTRA_FIELDS)
+        for adresse in df['qf_adresse']]
+    couples = pd.DataFrame({'id_psp': df['id_psp'], 'adresse_allocataire': adresses},
+                           columns=['id_psp', 'adresse_allocataire'], dtype=str)
+    vides = couples['adresse_allocataire'] == '{}'
+    couples = couples[~vides]
+
+    assert couples['id_psp'].is_unique
+    couples.to_csv(output_filepath, sep=';', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+
+    return {
+        'codes_lus': len(df),
+        'adresses_vides': int(vides.sum()),
+        'adresses': len(couples),
+        'avec_code_postal': sum('"code_postal"' in a for a in couples['adresse_allocataire']),
+        'sortie': str(output_filepath),
+    }
+
+
 # --- CLI ---------------------------------------------------------------------------
 
 def print_stats(stats: dict) -> None:
@@ -432,6 +470,10 @@ def _cmd_writeback(args) -> dict:
         args.cnaf_extra,
         args.lamp_out,
     )
+
+
+def _cmd_adresses_qf(args) -> dict:
+    return adresses_qf(args.input, args.output)
 
 
 def main(argv=None) -> int:
@@ -498,6 +540,13 @@ def main(argv=None) -> int:
     writeback_parser.add_argument(
         '--lamp-out', help="CSV de prod + colonnes cnaf_*, pour lamp01 ; exige --cnaf-extra")
     writeback_parser.set_defaults(func=_cmd_writeback)
+
+    adresses_parser = subparsers.add_parser(
+        'adresses-qf', help="réparation — adresse QF des codes déjà fabriqués")
+    adresses_parser.add_argument('--input', required=True, help="sortie de export_adresses_qf.sql")
+    adresses_parser.add_argument(
+        '--output', required=True, help=f"couples id_psp;adresse_allocataire ({ADRESSES_QF_FILENAME})")
+    adresses_parser.set_defaults(func=_cmd_adresses_qf)
 
     args = parser.parse_args(argv)
     if args.command == 'writeback' and (args.cnaf_extra is None) != (args.lamp_out is None):
