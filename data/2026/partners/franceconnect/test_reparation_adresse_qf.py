@@ -3,7 +3,8 @@ reparation_adresse_qf_lamp01.sql on the lamp01 schema, reparation_adresse_qf_lca
 frozen production DDL.
 
 Same throwaway container as the other SQL tests (conftest.pg), one database per schema; docker
-missing or down skips the module.
+missing or down skips the module. The production DDL lives in lamp01/untracked_scripts/, out of the
+repository: without it (CI) the LCA tests are skipped.
 
 Run from data/ : source .venv/bin/activate && pytest 2026/partners/franceconnect/test_reparation_adresse_qf.py
 """
@@ -98,6 +99,8 @@ def worker(pg):
 
 @pytest.fixture(scope='module')
 def lca(pg):
+    if not LCA_DDL.is_file():
+        pytest.skip(f'production DDL is kept out of the repository: {LCA_DDL} missing')
     return _base(pg, 'lca_reparation', LCA_DDL.read_text(encoding='utf-8'))
 
 
