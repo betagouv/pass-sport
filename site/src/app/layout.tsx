@@ -3,6 +3,7 @@ import SkipLinksWrapper from '@/app/components/skip-links-wrapper/SkipLinksWrapp
 import { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { loadPocResult } from '@/app/api/france-connect/session';
+import { isPasSportClosed } from '@/utils/closure';
 import React from 'react';
 import Matomo from './Matomo';
 import PassSportFooter from './components/pass-sport-footer/PassSportFooter';
@@ -36,6 +37,7 @@ export default async function RootLayout({
     ? [pocSession.identity.given_name, pocSession.identity.family_name].filter(Boolean).join(' ')
     : undefined;
   const pocUserEmail = pocSession?.identity.email;
+  const closed = isPasSportClosed();
 
   return (
     <html {...getHtmlAttributes({ lang })}>
@@ -53,9 +55,13 @@ export default async function RootLayout({
 
       <body>
         <StartDsfrOnHydration />
-        <SkipLinksWrapper />
-        <PassSportNavigationStandard pocUserName={pocUserName} pocUserEmail={pocUserEmail} />
-        <PassSportBreadcrumbStandard />
+        <SkipLinksWrapper closed={closed} />
+        <PassSportNavigationStandard
+          pocUserName={pocUserName}
+          pocUserEmail={pocUserEmail}
+          closed={closed}
+        />
+        <PassSportBreadcrumbStandard closed={closed} />
         <DsfrProvider lang={lang}>{children}</DsfrProvider>
         <PassSportFooter />
       </body>

@@ -272,3 +272,22 @@ describe('POST /api/france-connect/relance, restreinte à la liste de test', () 
     expect(mockedFindResultsForSub).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/france-connect/relance, campagne fermée', () => {
+  beforeEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+  });
+
+  afterEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'no';
+  });
+
+  it('répond 403 sans rien mettre en file', async () => {
+    authenticate();
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(403);
+    expect(mockedEnqueueFcRelanceJob).not.toHaveBeenCalled();
+  });
+});

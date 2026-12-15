@@ -7,11 +7,16 @@ import { relanceAvailableAtForSub } from '@/app/services/relance-availability';
 import { FC_RELANCE_ALLOWLIST_ONLY, FC_RELANCE_ENABLED } from '@/app/constants/env';
 import { loadPocResult } from '@/app/api/france-connect/session';
 import { getClientIp } from '@/utils/client-ip';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function POST(request: Request): Promise<Response> {
   try {
     if (!FC_RELANCE_ENABLED) {
       return NextResponse.json({ error: 'Non disponible.' }, { status: 404 });
+    }
+
+    if (isPasSportClosed()) {
+      return NextResponse.json({ error: 'La campagne pass Sport est fermée.' }, { status: 403 });
     }
 
     const pocResult = await loadPocResult();

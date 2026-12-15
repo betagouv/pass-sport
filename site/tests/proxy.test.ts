@@ -7,6 +7,11 @@ import { proxy } from '@/proxy';
 
 jest.mock('server-only', () => ({}));
 
+jest.mock('../src/app/constants/env', () => ({
+  CODES_OBTAINABLE: true,
+  FC_ENABLED_FOR_DEBUGGING: false,
+}));
+
 const KEY = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345-_6789';
 const THEORETICAL_KEY = 'ZyXwVuTsRqPoNmLkJiHgFeDcBa987654_-3210';
 
@@ -77,5 +82,39 @@ describe('proxy, dashboard', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Referrer-Policy')).toBeNull();
+  });
+});
+
+describe('proxy, campaign closure', () => {
+  const HORS_FC = '/v2/test-eligibilite/hors-france-connect';
+
+  afterEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'no';
+  });
+
+  it('serves the no-FranceConnect form while the campaign is open', () => {
+    expect(get(HORS_FC).status).toBe(200);
+  });
+
+  it('moves the no-FranceConnect form to the homepage for good once closed, uncached', () => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+
+    const response = get(HORS_FC);
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('location')).toBe('https://pass-sport.test/v2/accueil');
+  });
+
+  it.each([
+    '/v2/accueil',
+    '/v2/test-eligibilite',
+    '/v2/jeunes-et-parents',
+    '/v2/structures',
+    '/v2/trouver-un-club',
+  ])('keeps serving %s once closed', (path) => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+
+    expect(get(path).status).toBe(200);
   });
 });

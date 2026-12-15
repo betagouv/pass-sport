@@ -4,13 +4,12 @@ import SkipLinks from '@codegouvfr/react-dsfr/SkipLinks';
 import { SKIP_LINKS_ID } from '@/app/constants/skip-links';
 import React from 'react';
 import { usePathname } from 'next/navigation';
-import { isPasSportClosed } from '@/utils/date';
 
-const SkipLinksWrapper = () => {
+const SkipLinksWrapper = ({ closed }: { closed: boolean }) => {
   const pathname = usePathname();
 
   const eligibilityTestSkipLink =
-    !isPasSportClosed() && pathname && ['/v2/accueil', '/v2/jeunes-et-parents'].includes(pathname)
+    !closed && pathname && ['/v2/accueil', '/v2/jeunes-et-parents'].includes(pathname)
       ? {
           label: "Test d'éligibilité",
           anchor: `#${SKIP_LINKS_ID.eligibilityTestButton}`,

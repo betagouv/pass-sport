@@ -7,7 +7,7 @@ import cn from 'classnames';
 import { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import { isPasSportClosed } from '@/utils/date';
+import { isPasSportClosed } from '@/utils/closure';
 import MainTiles from '@/app/v2/accueil/components/main-tiles/MainTiles';
 import SimplifiedEligibilityTest from '@/app/components/simplified-eligibility-test/SimplifiedEligibilityTest';
 import styles from './styles.module.scss';
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Accueil() {
+  const closed = isPasSportClosed();
+
   return (
     <>
       <main className={styles.main} tabIndex={-1} id={SKIP_LINKS_ID.mainContent} role="main">
@@ -36,7 +38,7 @@ export default async function Accueil() {
                   <span className="display--block">sur l&apos;inscription sportive</span>
                 </h1>
               </section>
-              {!isPasSportClosed() && (
+              {!closed && (
                 <section id={SKIP_LINKS_ID.eligibilityTestButton}>
                   <div className={styles['eligibility-section']}>
                     <div className={cn(styles['eligibility-section__wrapper'])}>
@@ -127,12 +129,14 @@ export default async function Accueil() {
                 courrier électronique distinct pour chacun d&apos;eux, avec leur code personnel.
               </p>
 
-              <p className="fr-mb-2w">
-                Vous n&apos;avez pas reçu ou retrouvé votre code ? Vous pouvez faire une demande
-                directement en ligne depuis le test d&apos;éligibilité, accessible en haut de cette
-                page. Si votre éligibilité est confirmée, votre code vous sera envoyé par e-mail
-                dans un délai pouvant aller jusqu&apos;à 72 heures.
-              </p>
+              {!closed && (
+                <p className="fr-mb-2w">
+                  Vous n&apos;avez pas reçu ou retrouvé votre code ? Vous pouvez faire une demande
+                  directement en ligne depuis le test d&apos;éligibilité, accessible en haut de
+                  cette page. Si votre éligibilité est confirmée, votre code vous sera envoyé par
+                  e-mail dans un délai pouvant aller jusqu&apos;à 72 heures.
+                </p>
+              )}
             </section>
             <section>
               <h2 className="fr-mb-2w fr-h1">Où et comment utiliser le pass Sport ?</h2>
@@ -176,11 +180,9 @@ export default async function Accueil() {
                 Consulter la liste des questions fréquemment posées
               </Link>
             </section>
-            {!isPasSportClosed() && (
-              <section className="fr-my-5w">
-                <MainTiles titleAs="h3" />
-              </section>
-            )}
+            <section className="fr-my-5w">
+              <MainTiles titleAs="h3" />
+            </section>
           </div>
         </section>
 

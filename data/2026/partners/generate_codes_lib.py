@@ -22,6 +22,7 @@ See test_generate_codes_lib.py for the unit tests.
 """
 
 import csv
+import os
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +36,10 @@ EXERCICE_ID = 5
 
 # Beneficiary birthdates and code timestamps are read in Paris time by the site.
 CAMPAIGN_TIMEZONE = 'Europe/Paris'
+
+# Same instant and same override as isPasSportClosed in site/utils/closure.ts.
+CAMPAIGN_CLOSED_AT = pd.Timestamp('2026-12-31 23:59:00', tz=CAMPAIGN_TIMEZONE)
+CLOSURE_OVERRIDE_ENV_VAR = 'PASS_SPORT_IS_CLOSED'
 
 # Which cleaned file each source name refers to. Kept next to the generation itself so the
 # notebook, the CLI and the cron all name their inputs the same way.
@@ -59,6 +64,15 @@ SOURCE_INPUT_ENV_VAR = {
     # step AFTER this one — see franceconnect/README.md.
     'FC': 'DB_FC_EXPORT_2026',
 }
+
+
+def campaign_closed(now: pd.Timestamp = None) -> bool:
+    """Whether the campaign is over: by date, unless PASS_SPORT_IS_CLOSED says yes or no."""
+    override = os.environ.get(CLOSURE_OVERRIDE_ENV_VAR)
+    if override in ('yes', 'no'):
+        return override == 'yes'
+
+    return (now if now is not None else pd.Timestamp.now(tz=CAMPAIGN_TIMEZONE)) >= CAMPAIGN_CLOSED_AT
 
 
 def dated_output_path(input_filepath, source: str) -> str:
@@ -95,7 +109,13 @@ def add_production_default_columns(df: pd.DataFrame, exercice_id: int = EXERCICE
 
 
 def assign_new_codes(df: pd.DataFrame, existing_codes: set) -> pd.DataFrame:
-    """Gives every row an `id_psp` no other row of the campaign holds."""
+    """Gives every row an `id_psp` no other row of the campaign holds.
+
+    Every 2026 source draws its codes here, hence the refusal once the campaign is over.
+    """
+    if campaign_closed():
+        raise SystemExit('campagne pass Sport fermée : aucun code ne peut plus être fabriqué')
+
     df = df.copy()
     df['id_psp'] = generate_unique_codes(len(df), existing_codes)
 

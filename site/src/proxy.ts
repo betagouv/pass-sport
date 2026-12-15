@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isPasSportClosed } from '@/utils/date';
+import { isPasSportClosed } from '@/utils/closure';
 import { CODES_OBTAINABLE, FC_ENABLED_FOR_DEBUGGING } from '@/app/constants/env';
 import { DASHBOARDS, type DashboardView, isDashboardKey } from '@/app/services/dashboard-access';
 
@@ -88,22 +88,13 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
-  // When pass sport is closed, we want to redirect from certain pages to the homepage
-  const pagesToRedirectFrom = [
-    ...(isPasSportClosed()
-      ? [
-          '/v2/jeunes-et-parents',
-          '/v2/structures',
-          '/v2/partenaires',
-          '/v2/trouver-un-club',
-          ...(FC_ENABLED_FOR_DEBUGGING ? [] : ['/v2/test-eligibilite']),
-          '/v2/test-eligibilite/hors-france-connect',
-        ]
-      : []),
-  ];
-
-  if (pagesToRedirectFrom.includes(request.nextUrl.pathname)) {
-    return NextResponse.redirect(new URL('/v2/accueil', request.url));
+  // Once closed, /v2/test-eligibilite stays up: it is where an existing code is retrieved.
+  if (isPasSportClosed() && pathname.startsWith('/v2/test-eligibilite/hors-france-connect')) {
+    // Permanent so that search engines drop the URL, never cached so that it can be reopened.
+    return NextResponse.redirect(new URL('/v2/accueil', request.url), {
+      status: 308,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
   return response;

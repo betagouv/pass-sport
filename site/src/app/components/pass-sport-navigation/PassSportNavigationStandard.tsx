@@ -1,7 +1,7 @@
 'use client';
 
 import { FOOTER_BRAND_TOP } from '@/app/constants/footer-brand-top';
-import Header from '@codegouvfr/react-dsfr/Header';
+import Header, { type HeaderProps } from '@codegouvfr/react-dsfr/Header';
 import { usePathname } from 'next/navigation';
 import { navigationItemStandard, NavigationItem } from './navigation';
 import styles from './styles.module.scss';
@@ -22,6 +22,7 @@ interface Props {
   pocUserName?: string;
   // Shown under pocUserName. Absent only when FranceConnect served no email.
   pocUserEmail?: string;
+  closed: boolean;
 }
 
 // Route that destroys the POC session then server-redirects to the FranceConnect
@@ -31,7 +32,7 @@ interface Props {
 const POC_LOGOUT_PATH = '/api/france-connect/logout';
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN;
 
-export default function PassSportNavigation({ pocUserName, pocUserEmail }: Props) {
+export default function PassSportNavigation({ pocUserName, pocUserEmail, closed }: Props) {
   const paths: string | null = usePathname();
   const { hasAlreadyUsed: hasAlreadyUsedSimplifiedEligibilityTest } =
     useSimplifiedEligibilityTestUsage();
@@ -53,6 +54,14 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail }: Props
         },
       ]
     : navigationItemStandard;
+
+  const requestAccess: HeaderProps.QuickAccessItem = {
+    iconId: 'fr-icon-article-fill',
+    linkProps: {
+      href: '/v2/test-eligibilite',
+    },
+    text: closed ? 'Retrouver mon code' : 'Accéder à ma demande',
+  };
 
   const headerRef = useRef<HTMLDivElement | null>(null);
   const headerContainerRef = useRef<HTMLDivElement | null>(null);
@@ -111,6 +120,7 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail }: Props
                     )}
                   </span>
                 </p>,
+                ...(closed ? [requestAccess] : []),
                 {
                   iconId: 'fr-icon-logout-box-r-line',
                   text: 'Se déconnecter',
@@ -121,16 +131,8 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail }: Props
                   },
                 },
               ]
-            : CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest
-              ? [
-                  {
-                    iconId: 'fr-icon-article-fill',
-                    linkProps: {
-                      href: '/v2/test-eligibilite',
-                    },
-                    text: 'Accéder à ma demande',
-                  },
-                ]
+            : closed || (CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest)
+              ? [requestAccess]
               : []
         }
         navigation={navigationItems.map((item) => ({
@@ -144,17 +146,23 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail }: Props
           text: item.text,
         }))}
       />
-      <Notice
-        severity="info"
-        title="La campagne pass Sport 2026-2027 est ouverte jusqu’au 31 décembre 2026."
-        // link={{
-        //   linkProps: {
-        //     href: '/v2/une-question',
-        //     title: "Plus d'informations - nouvelle fenêtre",
-        //   },
-        //   text: "Plus d'informations",
-        // }}
-      />
+      {closed ? (
+        <Notice
+          severity="info"
+          title="La campagne pass Sport 2026-2027 est fermée depuis le 31 décembre 2026."
+          description="Il n’est plus possible de demander un code. Si vous avez déjà obtenu un code, vous pouvez le retrouver avec FranceConnect."
+          link={{
+            // Notice opens its link in a new tab by default.
+            linkProps: { href: '/v2/test-eligibilite', target: '_self', rel: undefined },
+            text: 'Retrouver mon code',
+          }}
+        />
+      ) : (
+        <Notice
+          severity="info"
+          title="La campagne pass Sport 2026-2027 est ouverte jusqu’au 31 décembre 2026."
+        />
+      )}
     </div>
   );
 }

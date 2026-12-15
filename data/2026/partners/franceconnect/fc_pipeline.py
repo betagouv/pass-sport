@@ -1,13 +1,14 @@
 """Les étapes Python de la source FranceConnect, en bibliothèque et en ligne de commande.
 
 Le processus complet est décrit par README.md. Ses étapes Python vivent ici, derrière une
-CLI à cinq sous-commandes :
+CLI à six sous-commandes :
 
     python fc_pipeline.py clean          # étape 2 — export brut -> schéma PSP
     python fc_pipeline.py split-matched  # étape 2b — écarter les bénéficiaires déjà en base
     python fc_pipeline.py enrich-cnaf    # étape 2c — matricule, caisse et adresse CNAF
     python fc_pipeline.py codes          # étape 3 — un code par bénéficiaire
     python fc_pipeline.py writeback      # étape 4a — CSV de prod + couples pour le SQL
+    python fc_pipeline.py campagne       # « ouverte » ou « fermee », pour les scripts shell
 
 Ce module est le seul endroit où ces enchaînements existent : les notebooks du dossier
 l'appellent, et run_fc_pipeline.sh — le point d'entrée de la cron — aussi. Un passage
@@ -419,6 +420,10 @@ def _cmd_codes(args) -> dict:
     )
 
 
+def _cmd_campagne(_args) -> dict:
+    return {'campagne': 'fermee' if codes.campaign_closed() else 'ouverte'}
+
+
 def _cmd_writeback(args) -> dict:
     with_codes = args.with_codes or os.environ.get('FC_WITH_CODES_PATHFILE_2026')
     if not with_codes:
@@ -486,6 +491,10 @@ def main(argv=None) -> int:
     codes_parser.add_argument('--output', help="défaut : <entrée>/AAAA-MM-JJ-fc-with-codes.csv")
     codes_parser.add_argument('--existing-codes', help="défaut : $EXISTING_CODES_PATHFILE_2026")
     codes_parser.set_defaults(func=_cmd_codes)
+
+    campagne_parser = subparsers.add_parser(
+        'campagne', help=f"ouverte ou fermee (forçable : {codes.CLOSURE_OVERRIDE_ENV_VAR}=yes|no)")
+    campagne_parser.set_defaults(func=_cmd_campagne)
 
     writeback_parser = subparsers.add_parser(
         'writeback', help="étape 4a — CSV de prod + couples pour writeback_verdict.sql")

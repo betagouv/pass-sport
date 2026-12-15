@@ -13,6 +13,7 @@ import { FAQ_PAGE_QUERY_PARAMS } from '@/app/constants/search-query-params';
 import { DISPLAY_TYPE } from '@/app/constants/display-type';
 import { AccordionsFaq } from '@/app/v2/jeunes-et-parents/components/AccordionsFaq';
 import GuidingBlock from '@/app/components/guided-block/GuidingBlock';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -21,6 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function Page() {
+  const closed = isPasSportClosed();
+
   return (
     <main className={styles['container']} tabIndex={-1} id={SKIP_LINKS_ID.mainContent} role="main">
       <PageTitle title="Jeunes et parents" />
@@ -38,12 +41,16 @@ export default function Page() {
                   href: `#${JEUNES_PARENTS_PAGE_ANCHORS.FIND_CLUB}`,
                 },
               },
-              {
-                title: 'Recevez ou demandez votre pass Sport',
-                linkProps: {
-                  href: `#${JEUNES_PARENTS_PAGE_ANCHORS.RECEIVE_CODE}`,
-                },
-              },
+              ...(closed
+                ? []
+                : [
+                    {
+                      title: 'Recevez ou demandez votre pass Sport',
+                      linkProps: {
+                        href: `#${JEUNES_PARENTS_PAGE_ANCHORS.RECEIVE_CODE}`,
+                      },
+                    },
+                  ]),
               {
                 title: 'Utilisez votre code',
                 linkProps: {
@@ -110,32 +117,45 @@ export default function Page() {
           id={JEUNES_PARENTS_PAGE_ANCHORS.RECEIVE_CODE}
           className={styles['receive-code-section']}
         >
-          <h2 className="fr-h1 fr-mb-0">Recevez votre pass Sport</h2>
-          <div>
-            <p className="fr-mb-2w">
-              Les codes pass Sport ont été envoyés par courrier électronique entre le 9 et le 13
-              septembre 2026 aux personnes éligibles. Pensez à vérifier votre boîte de réception
-              ainsi que vos courriers indésirables.
+          <h2 className="fr-h1 fr-mb-0">
+            {closed ? 'Retrouvez votre code' : 'Recevez votre pass Sport'}
+          </h2>
+          {closed ? (
+            <p>
+              La campagne pass Sport 2026-2027 est fermée : il n&apos;est plus possible de demander
+              un code. Si vous avez déjà obtenu un code, vous pouvez le{' '}
+              <Link href="/v2/test-eligibilite" className="fr-link">
+                retrouver avec FranceConnect
+              </Link>
+              .
             </p>
+          ) : (
+            <div>
+              <p className="fr-mb-2w">
+                Les codes pass Sport ont été envoyés par courrier électronique entre le 9 et le 13
+                septembre 2026 aux personnes éligibles. Pensez à vérifier votre boîte de réception
+                ainsi que vos courriers indésirables.
+              </p>
 
-            <p className="fr-mb-2w">
-              Vous n&apos;avez pas reçu ou retrouvé votre code ? Testez votre éligibilité au pass
-              Sport. Si vous êtes éligible, vous pouvez demander votre code directement en ligne, en
-              vous connectant de préférence avec FranceConnect.
-            </p>
+              <p className="fr-mb-2w">
+                Vous n&apos;avez pas reçu ou retrouvé votre code ? Testez votre éligibilité au pass
+                Sport. Si vous êtes éligible, vous pouvez demander votre code directement en ligne,
+                en vous connectant de préférence avec FranceConnect.
+              </p>
 
-            <p className="fr-mb-2w">
-              Après confirmation de votre éligibilité, votre code vous sera envoyé automatiquement
-              par courrier électronique dans un délai pouvant aller jusqu&apos;à 72 heures.
-            </p>
+              <p className="fr-mb-2w">
+                Après confirmation de votre éligibilité, votre code vous sera envoyé automatiquement
+                par courrier électronique dans un délai pouvant aller jusqu&apos;à 72 heures.
+              </p>
 
-            <p className="fr-mb-1w">
-              Besoin d&apos;aide pour effectuer votre demande ? Vous pouvez être accompagné
-              gratuitement dans vos démarches en ligne par une structure France Services ou vous
-              rapprocher du Centre communal d&apos;action sociale (CCAS) de votre mairie.
-            </p>
-            <ObtainCodeButton />
-          </div>
+              <p className="fr-mb-1w">
+                Besoin d&apos;aide pour effectuer votre demande ? Vous pouvez être accompagné
+                gratuitement dans vos démarches en ligne par une structure France Services ou vous
+                rapprocher du Centre communal d&apos;action sociale (CCAS) de votre mairie.
+              </p>
+              <ObtainCodeButton />
+            </div>
+          )}
         </section>
 
         <section
