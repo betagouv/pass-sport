@@ -31,6 +31,7 @@ import {
 import styles from './styles.module.scss';
 import TrackEventOnMount from '@/app/components/track-event-on-mount/TrackEventOnMount';
 import { MATOMO_CATEGORY } from '@/utils/matomo-category';
+import { isPasSportClosed } from '@/utils/closure';
 
 export const metadata: Metadata = {
   title: 'Récupération du code | pass Sport',
@@ -86,11 +87,12 @@ interface Props {
 
 export default async function PocFcApiParticulier({ searchParams }: Props) {
   const { error, status } = await searchParams;
+  const closed = isPasSportClosed();
   const result = await loadPocResult();
   const existingJob = result ? await findJobForSub(result.sub) : null;
   const results = result ? await findResultsForSub(result.sub) : [];
   const relanceAvailableAt =
-    result && FC_RELANCE_ENABLED ? await relanceAvailableAtForSub(result.sub) : null;
+    result && FC_RELANCE_ENABLED && !closed ? await relanceAvailableAtForSub(result.sub) : null;
   const dnDossier = result && FC_DN_DOSSIER_ENABLED ? await findDnDossierForSub(result.sub) : null;
   const hasDnDossier = dnDossier !== null;
   // Never the dossier itself: a prefilled one's URL is the key to it.
@@ -101,11 +103,13 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
       : null;
   const dnDossierOffered =
     FC_DN_DOSSIER_ENABLED &&
-    canOfferDnDossier({
-      hasDossier: hasDnDossier,
-      lastVerdict,
-      existingOnly: FC_DN_DOSSIER_EXISTING_ONLY,
-    });
+    (closed
+      ? dnDossierLink !== null
+      : canOfferDnDossier({
+          hasDossier: hasDnDossier,
+          lastVerdict,
+          existingOnly: FC_DN_DOSSIER_EXISTING_ONLY,
+        }));
 
   // Raw FranceConnect identity + API Particulier response dumps (including their
   // errors) are debug-only and restricted to the local environment.
@@ -130,7 +134,7 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
       id={SKIP_LINKS_ID.mainContent}
       role="main"
     >
-      <h1>Demande du code pass Sport</h1>
+      <h1>{closed ? 'Retrouver mon code pass Sport' : 'Demande du code pass Sport'}</h1>
 
       {status === 'ok' && (
         <TrackEventOnMount
@@ -163,7 +167,7 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
 
       {!result ? (
         <section className={styles.section}>
-          {PARCOURS_FC_ENABLED && (
+          {PARCOURS_FC_ENABLED && !closed && (
             <Notice
               severity="info"
               className="fr-mb-3w"
@@ -184,8 +188,9 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
             <div className={`fr-col-12 fr-col-md-8 ${styles.choices}`}>
               <h2 className="fr-h4">S&apos;authentifier avec FranceConnect</h2>
               <p className="fr-mb-1w">
-                Pour obtenir un code pass Sport, vous devez vous connecter avec le compte
-                FranceConnect de la personne qui bénéficie de l&apos;aide.
+                {closed
+                  ? 'Pour retrouver un code déjà obtenu, connectez-vous avec le compte FranceConnect utilisé lors de votre demande.'
+                  : 'Pour obtenir un code pass Sport, vous devez vous connecter avec le compte FranceConnect de la personne qui bénéficie de l’aide.'}
               </p>
 
               {/* Wording imposed by the FranceConnect FS qualification (criterion 1):
@@ -205,25 +210,30 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
                 />
               )}
 
-              <p className={`fr-my-6w ${styles.separator}`}>OU</p>
+              {!closed && (
+                <>
+                  <p className={`fr-my-6w ${styles.separator}`}>OU</p>
 
-              <h2 className="fr-h4">
-                Je ne souhaite pas profiter des avantages de la solution sécurisée FranceConnect.
-              </h2>
-              <p className="fr-mb-3w">
-                Je renseigne moi-même l&apos;ensemble des informations nécessaires pour vérifier
-                l&apos;éligibilité de chacun de mes enfants. Si mes informations ne sont pas
-                exactes, je n&apos;ai pas la garantie de pouvoir récupérer mon code.
-              </p>
+                  <h2 className="fr-h4">
+                    Je ne souhaite pas profiter des avantages de la solution sécurisée
+                    FranceConnect.
+                  </h2>
+                  <p className="fr-mb-3w">
+                    Je renseigne moi-même l&apos;ensemble des informations nécessaires pour vérifier
+                    l&apos;éligibilité de chacun de mes enfants. Si mes informations ne sont pas
+                    exactes, je n&apos;ai pas la garantie de pouvoir récupérer mon code.
+                  </p>
 
-              {PARCOURS_HORS_FC_ENABLED && !FC_DEBUGGING_ONLY ? (
-                <NoFranceConnectSection />
-              ) : (
-                <Notice
-                  severity="warning"
-                  title={HORS_FRANCE_CONNECT_MAINTENANCE.title}
-                  description={HORS_FRANCE_CONNECT_MAINTENANCE.description}
-                />
+                  {PARCOURS_HORS_FC_ENABLED && !FC_DEBUGGING_ONLY ? (
+                    <NoFranceConnectSection />
+                  ) : (
+                    <Notice
+                      severity="warning"
+                      title={HORS_FRANCE_CONNECT_MAINTENANCE.title}
+                      description={HORS_FRANCE_CONNECT_MAINTENANCE.description}
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -246,7 +256,14 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
             </>
           )}
 
-          {existingJob ? (
+          {closed ? (
+            <BeneficiaryRecap
+              beneficiaries={results}
+              allocataireIdentity={result.identity}
+              jobInfo={existingJobInfo}
+              closed
+            />
+          ) : existingJob ? (
             // Rows exist only once the worker committed, so this is the verdict itself rather
             // than a status. Below that threshold the polling panel takes over and swaps itself
             // for the recap the moment they land, with no reload — so a returning user and a
@@ -276,7 +293,9 @@ export default async function PocFcApiParticulier({ searchParams }: Props) {
           )}
 
           {/* Whatever the verdicts, but not before an hour has passed since the last one. */}
-          {dnDossierOffered && <DnDossierButton hasDossier={hasDnDossier} link={dnDossierLink} />}
+          {dnDossierOffered && (
+            <DnDossierButton hasDossier={hasDnDossier} link={dnDossierLink} closed={closed} />
+          )}
           {/* Logout moved to the header quick-access item ("Se déconnecter"),
               shown while the POC session is live (see the root layout). */}
         </section>

@@ -7,6 +7,7 @@ import { findDnDossierForSub } from '@/app/services/dn-dossier';
 import { canOfferDnDossier } from '@/app/services/dn-dossier-rules';
 import { enqueueFcDnDossierJob, findDnDossierJobState } from '@/app/services/queue';
 import { getClientIp } from '@/utils/client-ip';
+import { isPasSportClosed } from '@/utils/closure';
 
 // The answer can carry the dossier's bearer URL.
 const reply = (body: unknown, status = 200): Response =>
@@ -25,6 +26,10 @@ export async function POST(request: Request): Promise<Response> {
   try {
     if (!FC_DN_DOSSIER_ENABLED) {
       return reply({ error: 'Non disponible.' }, 404);
+    }
+
+    if (isPasSportClosed()) {
+      return reply({ error: 'La campagne pass Sport est fermée.' }, 403);
     }
 
     const pocResult = await loadPocResult();

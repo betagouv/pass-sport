@@ -592,7 +592,20 @@ FC_REDIS_TUNNEL_PORT="10001"                      # port local du tunnel Redis (
 FC_CODE_EMAILS_DRY_RUN="1"                        # essai : job courriel posé en dry-run
 FC_RUN_DIR="./2026/partners/franceconnect/run"    # un dossier par passage, journal compris
 FC_LOCK_FILE="/tmp/pass-sport-fc.lock"            # verrou anti-chevauchement
+PASS_SPORT_IS_CLOSED=""                           # yes / no force la fermeture ; vide : la date
 ```
+
+### Fermeture de la campagne
+
+Le **31 décembre 2026 à 23h59** (heure de Paris), plus aucun code n'est fabriqué :
+`generate_codes_lib.assign_new_codes`, par où passent tous les tirages 2026, refuse d'en tirer.
+`run_fc_pipeline.sh` termine alors le passage laissé inachevé s'il y en a un, pose le job courriel
+pour les codes déjà créés, et s'arrête en `fermee` : les demandes encore `eligible_pending` le
+restent, sans code ni rapprochement avec lamp01. Le site suit la même règle
+(`site/utils/closure.ts`) : changer la date, c'est la changer aux deux endroits.
+
+`PASS_SPORT_IS_CLOSED=yes ./run_fc_pipeline.sh --dry-run` joue la fermeture à l'avance. Ne jamais
+laisser `no` dans `data/.env` : la campagne ne se fermerait plus toute seule.
 
 ## Après le write-back
 
