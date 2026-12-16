@@ -21,6 +21,9 @@
 !2026/partners/franceconnect/export_adresses_qf.sql
 !2026/partners/franceconnect/reparation_adresse_qf_lamp01.sql
 !2026/partners/franceconnect/reparation_adresse_qf_lca.sql
+!2026/partners/franceconnect/export_codes_fabriques.sql
+!2026/partners/franceconnect/reparation_codes_fc_lamp01.sql
+!2026/partners/franceconnect/reparation_codes_fc_lca.sql
 !2026/dashboard/load_dashboard.sql
 !2026/dn-pipeline/match_dn.sql
 !2026/partners/cnaf/cnaf_matricule_fc_lca_matching_export.sql

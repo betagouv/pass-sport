@@ -56,6 +56,14 @@ REPORT_COLUMNS = [
 # writeback_confirmed.sql's input, as match_beneficiaires.sql writes it
 CONFIRMED_COLUMNS = ['eligibility_result_id', 'id_psp']
 
+# The repair of the codes already minted (fc_pipeline.matricules_cnaf_build): what
+# reparation_codes_fc_*.sql read, and the codes whose child already held another CAF code
+REPAIR_COLUMNS = ['id_psp', 'matricule', 'code_organisme', 'adresse_allocataire']
+DUPLICATE_COLUMNS = [
+    'id_psp', 'id_psp_en_base', 'matricule', 'code_organisme', 'eligibility_result_id',
+    'score', 'via_conjoint',
+]
+
 # Both identities of the pair kept, for a side by side review (diagnostic_cnaf_faux_positifs.py)
 PAIR_IDENTITY_COLUMNS = {
     'persona': 'persona',
@@ -191,6 +199,46 @@ def existing_codes(report: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({'eligibility_result_id': found['eligibility_result_id'],
                          'id_psp': found['id_psp_en_base'].str.split('|').str[0]},
                         columns=CONFIRMED_COLUMNS)
+
+
+def without_own_code(report: pd.DataFrame, codes: pd.DataFrame) -> pd.DataFrame:
+    """The report of already minted codes, with each one's own code taken out of id_psp_en_base.
+
+    codes holds the eligibility_result_id;id_psp of every code. Once repaired, a code carries
+    its matricule and export_cnaf_candidats.sql lists it among the codes already there: a
+    replay must not take it for a duplicate of itself.
+    """
+    report = report.merge(codes, on='eligibility_result_id', how='left', validate='one_to_one')
+    en_base = report['id_psp_en_base'].fillna('').astype(str)
+    report['id_psp_en_base'] = [
+        '|'.join(code for code in others.split('|') if code and code != own)
+        for others, own in zip(en_base, report['id_psp'].fillna(''))]
+    report['deja_en_base'] = report['id_psp_en_base'] != ''
+    return report
+
+
+def repair_rows(codes: pd.DataFrame, df_complete: pd.DataFrame,
+                report: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The REPAIR_COLUMNS row of every minted code, and the DUPLICATE_COLUMNS of the duplicates.
+
+    codes holds every code (eligibility_result_id;id_psp), df_complete and report are enrich's
+    output on the codes clean kept, report passed through without_own_code. A 'unique' code gets
+    the CNAF matricule, code organisme and address enrich wrote; any other code, among them
+    those clean left out, gets empty values: only its origine is written.
+    """
+    found = report[report['verdict'] == 'unique']
+    adresses = df_complete.set_index('eligibility_result_id')['adresse_allocataire']
+    completed = pd.DataFrame({
+        'eligibility_result_id': found['eligibility_result_id'],
+        'matricule': found['matricule'],
+        'code_organisme': found['code_organisme'],
+        'adresse_allocataire': adresses.reindex(found['eligibility_result_id']).to_numpy(),
+    })
+    rows = codes.merge(completed, on='eligibility_result_id', how='left', validate='one_to_one')
+    rows = rows[REPAIR_COLUMNS].fillna('')
+
+    duplicates = found[found['deja_en_base']].reindex(columns=DUPLICATE_COLUMNS)
+    return rows, duplicates
 
 
 def summarize(report: pd.DataFrame) -> dict:

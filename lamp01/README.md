@@ -9,7 +9,9 @@ lamp01/
 ├── compose.yml            les deux services, integration et prod
 ├── db-init/               le schéma, chargé par les deux services
 │   ├── 00-schema.sql      beneficiaires, le DDL de production au JSON près : aplati
-│   └── 01-beneficiaire-cnaf-extra-field.sql   ce que la CNAF laisse hors du JSON
+│   ├── 01-beneficiaire-cnaf-extra-field.sql   ce que la CNAF laisse hors du JSON
+│   ├── 02-cnaf-fichiers-bruts.sql             les fichiers CNAF bruts, pour la cron FC
+│   └── 03-allocataire-origine.sql             allocataire_origine, 'FC' sur les codes de la cron
 ├── inject_csv.sh          injecte un CSV désigné par son chemin
 └── untracked_scripts/     hors dépôt : l'injecteur automatique et son banc
 ```
@@ -45,7 +47,9 @@ refuse de démarrer plutôt que de retomber sur une valeur par défaut que perso
 
 `db-init/` ne s'exécute que sur un volume **vierge** : modifier un de ses fichiers ne change
 rien à une base déjà créée. Il n'y a pas de script de migration — on recrée les volumes, puis
-on réinjecte les CSV :
+on réinjecte les CSV. Exception : `03-allocataire-origine.sql` est idempotent, et la cron
+FranceConnect l'applique avant chaque injection. Une base existante reçoit donc la colonne sans
+être recréée.
 
 ```bash
 docker compose -f lamp01/compose.yml down -v     # efface pgdata-integration ET pgdata-prod

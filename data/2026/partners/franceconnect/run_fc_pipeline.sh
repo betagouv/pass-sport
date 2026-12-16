@@ -358,7 +358,12 @@ finish() {
 # --- Production, then lamp01 -------------------------------------------------------
 
 # lamp01/inject_csv.sh, all or nothing, on the database step 3 reads whatever lamp01/.env says.
+# The CSV carries the allocataire `origine` key, which a lamp01 created before it has no column
+# for: 03-allocataire-origine.sql adds it first, idempotent, a --dry-run included, which would
+# otherwise refuse the key.
 inject_lamp01() {
+  psql "$LAMP_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+    -f "$(dirname "$LAMP_INJECT")/db-init/03-allocataire-origine.sql"
   LAMP_DB_HOST="$LAMP_DB_HOST" LAMP_DB_USER="$LAMP_DB_USER" LAMP_DB_NAME="$LAMP_DB_NAME" \
     LAMP_DB_PASSWORD="$LAMP_DB_PASSWORD" \
     "$LAMP_INJECT" --port "$LAMP_DB_PORT" "$@"

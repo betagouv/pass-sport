@@ -105,6 +105,8 @@ def test_clean_produit_le_schema_psp(tmp_path):
     assert df.loc[0, 'organisme'] == 'CAF'
     # l'identité de l'allocataire est repliée dans la colonne JSON
     assert json.loads(df.loc[0, 'allocataire'])['prenom'] == 'CLAIRE'
+    # what tells a code minted here from one injected from a partner file
+    assert json.loads(df.loc[0, 'allocataire'])['origine'] == 'FC'
 
 
 def test_clean_conserve_la_cle_du_writeback(tmp_path):
@@ -549,3 +551,57 @@ def test_adresses_qf_sur_un_export_vide(tmp_path):
 
     assert stats['adresses'] == 0
     assert output_filepath.read_text(encoding='utf-8').strip() == '"id_psp";"adresse_allocataire"'
+
+
+# --- Réparation : origine et matricule CNAF des codes déjà fabriqués ---------------
+
+def _code_fabrique(eligibility_result_id, code, prenom, date_naissance, **overrides) -> dict:
+    """A row of export_codes_fabriques.sql: export_eligible_pending.sql's, plus its code."""
+    return export_row(
+        eligibility_result_id=eligibility_result_id, enfant_nom='TASMIRAK', enfant_prenom=prenom,
+        enfant_date_naissance=date_naissance, **{
+            'allocataire-nom_naissance': 'TASMIRAK', 'allocataire-prenom': 'Vorline',
+            'allocataire-courriel': 'vorline@exemple.test'},
+        qf_enfants=json.dumps([{'nom_naissance': 'TASMIRAK', 'prenoms': prenom,
+                                'date_naissance': date_naissance, 'sexe': 'F'}]),
+        **overrides) | {'pass_sport_code': code}
+
+
+def test_reparation_complete_le_code_unique_et_garde_une_ligne_par_code(tmp_path):
+    lignes = [
+        _code_fabrique('r-unique', '26-UNIQ-UEAA', 'Quessa', '2015-06-01'),
+        _code_fabrique('r-aucun', '26-AUCU-NBBB', 'Ilvane', '2016-07-02'),
+        _code_fabrique('r-msa', '26-MSAM-SACC', 'Orlimbe', '2014-08-03', qf_fournisseur='MSA'),
+        # 21 at the end of 2026: no situation, left out by clean
+        _code_fabrique('r-ecarte', '26-ECAR-TEDD', 'Tharvel', '2005-02-02', qf_valeur='1200'),
+    ]
+    worker_filepath = tmp_path / 'codes_fabriques_worker.csv'
+    pd.DataFrame(lignes).to_csv(worker_filepath, sep=',', index=False, encoding='utf-8',
+                                quoting=csv.QUOTE_ALL)
+    dossier = tmp_path
+
+    assert pipeline.main(['matricules-cnaf-prepare', '--input', str(worker_filepath),
+                          '--dir', str(dossier)]) == 0
+    non_apparies = read_psp(dossier / pipeline.NON_APPARIES_FILENAME)
+    # what export_cnaf_candidats.sql reads: the CAF rows only, in its header order
+    assert list(non_apparies.columns) == pipeline.enrichment.CNAF_EXPORT_INPUT_COLUMNS
+    assert set(non_apparies['eligibility_result_id']) == {'r-unique', 'r-aucun'}
+
+    cnaf_candidats = write_cnaf_candidats(
+        tmp_path, allocataire_nom='TASMIRAK', allocataire_nom_naissance='TASMIRAK',
+        allocataire_prenom='VORLINE', nom='TASMIRAK', prenom='QUESSA',
+        deja_en_base='t', id_psp_en_base='26-ANCI-ENEE|26-UNIQ-UEAA')
+    pipeline.main(['matricules-cnaf-build', '--dir', str(dossier), '--cnaf-candidats', cnaf_candidats])
+
+    codes_fc = pd.read_csv(dossier / pipeline.CODES_FC_FILENAME, sep=';', dtype=str,
+                           keep_default_na=False).set_index('id_psp')
+    assert list(codes_fc.reset_index().columns) == pipeline.enrichment.REPAIR_COLUMNS
+    assert set(codes_fc.index) == {'26-UNIQ-UEAA', '26-AUCU-NBBB', '26-MSAM-SACC', '26-ECAR-TEDD'}
+    assert codes_fc.loc['26-UNIQ-UEAA', ['matricule', 'code_organisme']].tolist() == ['9990007', '143']
+    assert json.loads(codes_fc.loc['26-UNIQ-UEAA', 'adresse_allocataire'])['code_insee'] == '14047'
+    for code in ('26-AUCU-NBBB', '26-MSAM-SACC', '26-ECAR-TEDD'):
+        assert codes_fc.loc[code].tolist() == ['', '', '']
+
+    doublons = pd.read_csv(dossier / 'doublons_cnaf.csv', sep=';', dtype=str, keep_default_na=False)
+    assert doublons[['id_psp', 'id_psp_en_base']].to_dict('records') == [
+        {'id_psp': '26-UNIQ-UEAA', 'id_psp_en_base': '26-ANCI-ENEE'}]
