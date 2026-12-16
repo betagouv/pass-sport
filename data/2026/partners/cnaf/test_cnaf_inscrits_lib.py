@@ -3,6 +3,8 @@
 Run from data/: source .venv/bin/activate && pytest 2026/partners/cnaf/test_cnaf_inscrits_lib.py
 """
 
+from datetime import datetime
+
 import pandas as pd
 import pytest
 
@@ -414,6 +416,58 @@ def _export_rows(sizes):
         _child(codorg=codorg, matricule=f"{index:07d}")
         for codorg, size in sizes.items() for index in range(size)
     ]))
+
+
+PROCESSED_AT = datetime(2026, 12, 16, 9, 5, 3)
+
+
+def _framed_export(sizes):
+    """_export_rows, or an empty export when sizes is empty."""
+    return _export_rows(sizes) if sizes else pd.DataFrame(columns=lib.OUTPUT_COLUMNS, dtype=str)
+
+
+def test_framed_csv_has_the_passport_and_fin_lines_and_no_column_names():
+    df_export = _export_rows({'7': 2, '21': 1})
+
+    lines = lib.framed_csv(df_export, PROCESSED_AT).splitlines()
+
+    assert lines[0] == 'PASSPORT;16/12/2026;09:05:03'
+    assert lines[-1] == 'FIN;3'
+    assert lines[1:-1] == df_export.to_csv(sep=';', header=False, index=False).splitlines()
+    assert lines[1].startswith('7;0000000;VORTAPIX;')
+
+
+def test_framed_csv_of_an_empty_export_counts_zero():
+    df_export = _framed_export({})
+
+    assert lib.framed_csv(df_export, PROCESSED_AT) == 'PASSPORT;16/12/2026;09:05:03\nFIN;0\n'
+
+
+@pytest.mark.parametrize('sizes', [{'7': 2, '21': 1}, {}])
+def test_read_framed_csv_gives_the_export_back(tmp_path, sizes):
+    df_export = _framed_export(sizes)
+    filepath = tmp_path / 'cnaf-inscrits.csv'
+    filepath.write_text(lib.framed_csv(df_export, PROCESSED_AT), encoding='utf-8')
+
+    df_read = lib.read_framed_csv(filepath)
+
+    assert list(df_read.columns) == lib.OUTPUT_COLUMNS
+    assert df_read.values.tolist() == df_export.values.tolist()
+
+
+@pytest.mark.parametrize('broken', [
+    lambda text: text.replace('PASSPORT', 'PASPORT'),
+    lambda text: text.replace('FIN;2', 'FIN;3'),
+    lambda text: text.replace('\nFIN;2\n', '\n'),
+    lambda text: text.split('\n', 1)[1],
+])
+def test_read_framed_csv_refuses_a_broken_frame(tmp_path, broken):
+    filepath = tmp_path / 'cnaf-inscrits.csv'
+    filepath.write_text(broken(lib.framed_csv(_export_rows({'7': 2}), PROCESSED_AT)),
+                        encoding='utf-8')
+
+    with pytest.raises(ValueError):
+        lib.read_framed_csv(filepath)
 
 
 def test_allocation_gives_one_per_caisse_and_shares_the_rest_in_proportion():
