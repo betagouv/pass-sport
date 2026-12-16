@@ -152,6 +152,12 @@ C'est une garantie du playbook, pas un oubli à corriger :
   le [README de dn-pipeline/](../../data/2026/dn-pipeline/README.md#doublons-potentiels-des-dossiers-en-construction)).
   On l'active une fois que des passages à la main, `--dry-run` d'abord, ont été validés. Tag
   `dn-doublons-cron`.
+- **l'entrée crontab `pass-sport-suppression-lamp01`** (toutes les 10 minutes, `*/10 * * * *`)
+  est posée **désactivée** tant que `pass_sport_suppression_cron_enabled` vaut `false`, sa valeur
+  par défaut. Elle retire de lamp01 les bénéficiaires que la production a supprimés, en lisant les
+  fichiers `beneficiaires-suppression-*` rangés dans `/nfs/run/succes/` (voir le
+  [README de suppression/](../../data/2026/suppression/README.md)). On l'active une fois qu'un
+  `--dry-run` sur un vrai fichier rangé a été validé. Tag `suppression-cron`.
 
 ### Reporter tout le volet FC (crontab Scalingo/tunnel)
 
@@ -258,6 +264,7 @@ tâches :
 | `tdb-cron` | la crontab `pass-sport-tableaux-de-bord` et le contrôle de lecture de `/nfs/stats` |
 | `dn-cron` | la crontab `pass-sport-dn`, et le retrait de l'ancienne `pass-sport-grist-dn` |
 | `dn-doublons-cron` | la crontab `pass-sport-dn-doublons` |
+| `suppression-cron` | la crontab `pass-sport-suppression-lamp01` |
 | `qf-batch-systemd` | l'unité `pass-sport-qf-batch@` |
 
 Par exemple, pour l'arrivée du pipeline DN :
@@ -334,8 +341,9 @@ gestionnaire de secrets, il ne ferait que déplacer le problème :
    défaut) n'a pas été repassé à `false`.
    `crontab -l -u <utilisateur> | grep pass-sport-tableaux-de-bord` : la ligne est commentée tant
    que `pass_sport_tdb_cron_enabled` vaut `false`. Idem pour `pass-sport-dn` tant que
-   `pass_sport_dn_cron_enabled` vaut `false`, et pour `pass-sport-dn-doublons` tant que
-   `pass_sport_dn_doublons_cron_enabled` vaut `false`.
+   `pass_sport_dn_cron_enabled` vaut `false`, pour `pass-sport-dn-doublons` tant que
+   `pass_sport_dn_doublons_cron_enabled` vaut `false`, et pour `pass-sport-suppression-lamp01`
+   tant que `pass_sport_suppression_cron_enabled` vaut `false`.
    Avec `pass_sport_fc_alert_emails` renseigné, la ligne `pass-sport-fc` se termine par
    `alerte_echecs.sh … --destinataire …`. Vérifier une fois que le courriel part vraiment, sur
    un faux dossier :

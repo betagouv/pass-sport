@@ -96,6 +96,12 @@ cron FranceConnect vers la production, lui, passe par `/nfs/run` et par l'inject
 La même cron reporte ensuite ses codes dans lamp01 avec cet outil-ci, depuis `fc-lamp01.csv` :
 le CSV déposé plus les colonnes `cnaf_*`, que l'injecteur de production refuserait.
 
+Les suppressions suivent le même chemin dans l'autre sens : un `beneficiaires-suppression-*.csv`
+déposé à la main dans `/nfs/run` (voir
+[l'expression de besoin](expression-besoin-suppression-beneficiaires.md)), puis
+[run_suppression_lamp01.sh](../data/2026/suppression/README.md) retire de lamp01 ce que la
+production a supprimé.
+
 ## Les champs supplémentaires CNAF
 
 La CNAF ne sérialise dans le JSON `allocataire` que le tronc commun (qualité, matricule, nom,
