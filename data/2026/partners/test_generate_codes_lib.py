@@ -126,3 +126,41 @@ def test_generate_codes_for_file_refuses_a_file_that_already_holds_codes(tmp_pat
 
     with pytest.raises(AssertionError):
         lib.generate_codes_for_file(input_filepath, tmp_path / 'out.csv', tmp_path / 'c.csv')
+
+
+# --- Campaign closure -------------------------------------------------------------
+
+@pytest.mark.parametrize('now, closed', [
+    ('2026-12-31T23:58:59+01:00', False),
+    ('2026-12-31T23:59:00+01:00', True),
+    ('2026-12-31T22:59:00+00:00', True),
+    ('2027-01-01T06:00:00+01:00', True),
+])
+def test_campaign_closed_follows_the_date(monkeypatch, now, closed):
+    monkeypatch.delenv(lib.CLOSURE_OVERRIDE_ENV_VAR)
+
+    assert lib.campaign_closed(pd.Timestamp(now)) is closed
+
+
+@pytest.mark.parametrize('override, now, closed', [
+    ('yes', '2026-10-01T12:00:00+00:00', True),
+    ('no', '2027-02-01T12:00:00+00:00', False),
+    ('', '2027-02-01T12:00:00+00:00', True),
+])
+def test_campaign_closed_can_be_forced(monkeypatch, override, now, closed):
+    monkeypatch.setenv(lib.CLOSURE_OVERRIDE_ENV_VAR, override)
+
+    assert lib.campaign_closed(pd.Timestamp(now)) is closed
+
+
+def test_no_code_is_drawn_once_closed(tmp_path, monkeypatch):
+    monkeypatch.setenv(lib.CLOSURE_OVERRIDE_ENV_VAR, 'yes')
+    input_filepath = write_cleaned_file(tmp_path / 'FC_2026.csv', a_cleaned_df(2))
+    codes_filepath = tmp_path / 'codes.csv'
+    codes_filepath.write_text('code\n26-KNWN-0001\n')
+
+    with pytest.raises(SystemExit, match='campagne pass Sport fermée'):
+        lib.generate_codes_for_file(input_filepath, tmp_path / 'out.csv', codes_filepath)
+
+    assert codes_filepath.read_text() == 'code\n26-KNWN-0001\n'
+    assert not (tmp_path / 'out.csv').exists()

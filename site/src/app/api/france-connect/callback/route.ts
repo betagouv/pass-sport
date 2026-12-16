@@ -19,6 +19,7 @@ import { toPivotIdentity } from '@/app/api/france-connect/pivot';
 import { enqueueCodesJob } from '@/app/services/queue';
 import { getClientIp } from '@/utils/client-ip';
 import { markFranceConnectInSupportCookie } from '@/utils/cookie';
+import { isPasSportClosed } from '@/utils/closure';
 
 const redirectToPage = (params: Record<string, string> = {}): NextResponse => {
   const url = new URL(FC_INTERNAL_PAGE_PATH, BASE_DOMAIN);
@@ -95,6 +96,12 @@ export async function GET(request: Request): Promise<Response> {
       recipientFirstname: pivot.given_name,
       recipientBirthDate: pivot.birthdate,
     });
+
+    // Not only useless once closed: application_results_by_sub shows the latest batch only, so a
+    // new check would hide the codes already obtained.
+    if (isPasSportClosed()) {
+      return redirectToPage({ status: 'ok' });
+    }
 
     // The journey asks the usager nothing, so the eligibility job starts here. Its own
     // try/catch: the login itself succeeded, and the session is already stored, so a Redis

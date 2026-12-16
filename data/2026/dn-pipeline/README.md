@@ -300,6 +300,11 @@ est une base locale, jointe par le même `LAMP_DB_PORT` que les autres crons.
 | `DN_ATTENTE_PROD_MIN`, `DN_ATTENTE_PAS_S` | `data/.env` | `120` (0 : pas de vérification, recette seulement), `30` |
 | `DN_DOSSIERS` | environnement | vide : tous les dossiers ; `123,456` : ceux-là seulement (recette) |
 | `EXISTING_CODES_PATHFILE_2026`, `LAMP_DB_*`, `FC_PROD_DROP_DIR`, `FC_LOCK_FILE`, `FC_EXERCICE_ID` | `data/.env` | comme `support-pipeline` |
+| `PASS_SPORT_IS_CLOSED` | `data/.env` | vide : fermeture le 31/12/2026 à 23h59 ; `yes` / `no` la force |
+
+Campagne fermée, `run_dn.sh` s'arrête en `fermee` sans lire DN : les dossiers encore en instruction
+ne reçoivent ni code ni message. Seul `--reprendre` fonctionne encore, pour les codes tirés avant.
+Voir [Fermeture de la campagne](../partners/franceconnect/README.md#fermeture-de-la-campagne).
 
 Les variables déjà présentes dans l'environnement l'emportent. Le dépôt est public : le jeton ne
 va que dans `data/.env`.

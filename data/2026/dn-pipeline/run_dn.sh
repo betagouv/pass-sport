@@ -40,6 +40,7 @@
 #   DN_ATTENTE_PAS_S             seconds between two checks (default 30)
 #   DN_RUN_DIR                   run directories         (default <this dir>/run)
 #   DN_DOSSIERS                  only these dossier numbers, comma separated (rehearsals only)
+#   PASS_SPORT_IS_CLOSED         yes / no forces the campaign closure (default: by date)
 
 set -Eeuo pipefail
 # The files below carry identities and email addresses.
@@ -88,7 +89,7 @@ resolve_path() {
 CONFIG_VARS=(
   DN_API_URL DN_API_TOKEN DN_DEMARCHE_NUMBER
   EXISTING_CODES_PATHFILE_2026 FC_PROD_DROP_DIR FC_LOCK_FILE FC_EXERCICE_ID
-  DN_RUN_DIR DN_ATTENTE_PROD_MIN DN_ATTENTE_PAS_S DN_DOSSIERS
+  DN_RUN_DIR DN_ATTENTE_PROD_MIN DN_ATTENTE_PAS_S DN_DOSSIERS PASS_SPORT_IS_CLOSED
   LAMP_DB_HOST LAMP_DB_PORT LAMP_DB_USER LAMP_DB_NAME LAMP_DB_PASSWORD
 )
 
@@ -390,6 +391,17 @@ if [[ -n "$RESUME_DIR" ]]; then
   fi
   rm -f "$RESUME_MARKER"
   RUN_DETAIL="reprise de $(basename "$RUN_DIR") terminée — $(summary)"
+  exit 0
+fi
+
+# --- Campaign closure --------------------------------------------------------------
+# After the resume: codes drawn before the closure still reach production and their usager.
+
+campagne="$("$PYTHON" "$FC_PIPELINE" campagne)"
+if [[ "$campagne" == "campagne : fermee" ]]; then
+  log "campagne fermée — aucun dossier traité"
+  RUN_STATUS="fermee"
+  RUN_DETAIL="campagne fermée"
   exit 0
 fi
 

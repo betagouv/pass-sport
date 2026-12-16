@@ -264,3 +264,33 @@ describe('GET /api/france-connect/dossier', () => {
     await expect((await GET()).json()).resolves.toEqual({ status: 'none' });
   });
 });
+
+describe('campagne fermée', () => {
+  beforeEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+  });
+
+  afterEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'no';
+  });
+
+  it.each([null, DOSSIER])('POST répond 403 sans rien mettre en file', async (dossier) => {
+    authenticate();
+    mockedFindDnDossierForSub.mockResolvedValue(dossier);
+
+    const response = await post();
+
+    expect(response.status).toBe(403);
+    expect(mockedEnqueue).not.toHaveBeenCalled();
+  });
+
+  it('GET rend toujours le dossier existant', async () => {
+    authenticate();
+    mockedFindDnDossierForSub.mockResolvedValue(DOSSIER);
+
+    const response = await GET();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ready', dossier: DOSSIER });
+  });
+});
