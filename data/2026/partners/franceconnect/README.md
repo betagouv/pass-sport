@@ -392,10 +392,19 @@ select count(*) from eligibility_results where verdict = 'eligible_pending';
   le sexe est retrouvé par appariement dans le tableau `enfants` de la réponse quotient
   familial ;
 - **le schéma PSP** — l'identité arrive au vocabulaire FranceConnect, répartie sur deux
-  colonnes JSON selon `source`. `adresse_allocataire` y vaut `{}` : le parcours ne demande plus
-  la commune de résidence depuis que LCA en est débranché, et FranceConnect n'a jamais fourni
-  d'adresse postale. Rien ne rend ce champ obligatoire — les colonnes requises sont
-  `nom, prenom, date_naissance, genre` (`partners_lib.NECESSARY_COLUMNS`) plus `situation`.
+  colonnes JSON selon `source`. `adresse_allocataire` reçoit l'adresse du foyer que porte la
+  réponse quotient_familial (`data.adresse`, colonne `qf_adresse` de l'export), FranceConnect
+  n'en fournissant aucune. Voir `clean_fc_lib.qf_adresse_columns` :
+  - `voie` vient de `numero_libelle_voie` ;
+  - `cplt_adresse` réunit `complement_information`, `complement_information_geographique` et
+    `lieu_dit` ;
+  - `code_postal` et `commune` viennent de `code_postal_ville`, découpé ;
+  - `nom_adresse_postale` vient de `destinataire`, la clé de la MSA.
+
+  La réponse ne porte pas de code INSEE : `code_insee` reste absent. Sans réponse QF (route AAH,
+  boursier sans QF), l'adresse vaut `{}`. Rien ne rend ce champ obligatoire : les colonnes
+  requises sont `nom, prenom, date_naissance, genre` (`partners_lib.NECESSARY_COLUMNS`) plus
+  `situation`.
 
 Ces règles vivent dans `clean_fc_lib.py` ; leur enchaînement, dans `fc_pipeline.clean` :
 
@@ -420,9 +429,9 @@ même mécanisme que pour les deux parents d'un même enfant.
 
 ## Complément CNAF — avant la génération des codes
 
-API Particulier ne donne ni numéro d'allocataire, ni caisse, ni adresse. Un code CAF fabriqué
-ici partait donc vers LCA et le lamp sans matricule, sans `code_organisme` et avec une adresse
-vide. La cron cherche maintenant chaque non-apparié CAF (`jeune`, `AEEH`, `AAH`) dans les deux
+API Particulier ne donne ni numéro d'allocataire ni caisse, et son adresse n'a pas de code
+INSEE. Un code CAF fabriqué ici partait donc vers LCA et le lamp sans matricule et sans
+`code_organisme`. La cron cherche maintenant chaque non-apparié CAF (`jeune`, `AEEH`, `AAH`) dans les deux
 fichiers CNAF bruts, chargés une fois pour toutes dans la table `cnaf_fichiers_bruts` du lamp.
 Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
 
@@ -435,7 +444,8 @@ Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
   - Il essaie les deux noms de l'enfant et ceux de l'allocataire, puis le conjoint qu'a déclaré
     la CAF.
 - **Seul un verdict `unique`** complète la ligne. Le JSON `allocataire` reçoit `matricule` (sur
-  7 chiffres) et `code_organisme`. `adresse_allocataire` devient l'adresse CNAF. Le nom et le
+  7 chiffres) et `code_organisme`. L'adresse CNAF, code INSEE compris, remplace l'adresse QF
+  dans `adresse_allocataire`. Le nom et le
   prénom restent ceux de FranceConnect, car `match_beneficiaires.sql` en a besoin pour
   retrouver ces codes.
 - **`ambigu` et `aucun`** partent comme avant.
@@ -627,3 +637,47 @@ l'insert, ce qui rend à terme `clean_fc_lib.resolve_situation` inutile. Les lig
 cette colonne n'en portent pas : celles de `source = 'enfant'` s'en passent (QF et AEEH mènent au
 même courriel), celles de `source = 'self'` sont laissées de côté avec une alerte Sentry plutôt que
 de partir sur le mauvais texte.
+
+## Réparer l'adresse des codes déjà fabriqués
+
+Avant que l'adresse QF entre dans le nettoyage, les codes fabriqués ici partaient avec
+`adresse_allocataire = {}`, sauf ceux qu'avait complétés le complément CNAF. La réparation
+reprend l'adresse QF de chacun dans la base du worker et la reporte dans lamp01 et dans la BDD
+LCA. Elle ne touche que les codes **fabriqués** (`psp.code_writeback`) : un code retrouvé
+appartient à une ligne partenaire, qui a sa propre adresse.
+
+1. Sur le lamp, préparer le CSV. Le script ouvre un tunnel vers la base du worker (port local
+   `FC_REPARATION_TUNNEL_PORT`, 10004 par défaut) et n'écrit dans aucune base :
+
+   ```bash
+   ./run_reparation_adresse_qf.sh
+   ```
+
+   - `export_adresses_qf.sql` sort, pour chaque code fabriqué, l'adresse de la dernière réponse
+     QF du foyer **antérieure au code**.
+   - `fc_pipeline.py adresses-qf` en tire l'adresse PSP, avec la même fonction que le
+     nettoyage. Il écarte les adresses vides et écrit `fc_2026_adresses_qf.csv`
+     (`id_psp;adresse_allocataire`).
+   - Tout est rangé dans `run/reparation-adresse-qf-<AAAA-MM-JJTHH-MM-SS>/`. Le script finit en
+     affichant les commandes de l'étape suivante.
+
+2. Depuis ce dossier (le `\copy` lit `fc_2026_adresses_qf.csv` à cet endroit), jouer chaque
+   script **à blanc** d'abord (`-v dry_run=1`), puis pour de bon, dans cet ordre :
+   - `reparation_adresse_qf_lamp01.sql` sur lamp01, qui range l'adresse dans les colonnes
+     `adresse_allocataire_*` ;
+   - `reparation_adresse_qf_lca.sql` sur la BDD LCA de préproduction ;
+   - le même script sur la BDD LCA de production, où l'adresse est une colonne JSON.
+
+Seule une adresse vide est écrite : colonnes toutes vides sur lamp01 ; NULL, `null` ou `{}`
+sur LCA. Une adresse CNAF déjà posée est gardée, et un script rejoué ne met plus rien à jour.
+`updated_at` est mis à jour sur chaque ligne écrite.
+
+Chaque script affiche quatre comptes : `lignes_csv`, `lignes_mises_a_jour`, `deja_adressees` et
+`id_psp_introuvables`. Les trois derniers doivent faire le premier. Un `id_psp_introuvables`
+non nul sur LCA désigne un code absent de cette base : un code révoqué, ou un dépôt encore dans
+`FC_PROD_DROP_DIR`.
+
+Limites :
+- l'adresse QF n'a pas de code INSEE, donc l'index LCA sur `code_insee` ne retrouve pas ces
+  lignes ;
+- les codes AAH n'ont pas d'adresse, faute d'appel QF sur cette route.

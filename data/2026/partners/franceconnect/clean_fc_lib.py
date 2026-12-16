@@ -38,6 +38,7 @@ Voir test_clean_fc_lib.py pour les tests unitaires.
 """
 
 import json
+import re
 from datetime import datetime
 
 import numpy as np
@@ -92,7 +93,7 @@ FC_DEDUPLICATION_KEY_COLUMNS = ['nom', 'prenom', 'date_naissance', 'genre']
 # les colonnes de travail de l'export, et la charpente `allocataire-*` / `adresse_*` une fois
 # repliée dans les deux colonnes JSON. Équivalent de partners.FINAL_COLUMNS_TO_DROP, qui ne
 # peut pas être réutilisé tel quel : cette source nomme ses colonnes d'identité au vocabulaire
-# FranceConnect, n'a de matricule que sur la route boursier (l'INE) et aucune adresse postale.
+# FranceConnect et n'a de matricule que sur la route boursier (l'INE).
 #
 # Les colonnes brutes que le rapprochement exploite (qf_allocataires, crous_ine)
 # sont retirées ici comme les autres colonnes de travail : leur contenu utile a déjà été
@@ -118,6 +119,7 @@ FINAL_COLUMNS_TO_DROP = [
     'qf_fournisseur',
     'qf_enfants',
     'qf_allocataires',
+    'qf_adresse',
     'aah_est_beneficiaire',
     'crous_est_boursier',
     'crous_ine',
@@ -144,7 +146,24 @@ FINAL_COLUMNS_TO_DROP = [
     'adresse_allocataire-commune',
     'adresse_allocataire-code_insee',
     'adresse_allocataire-cplt_adresse',
+    'adresse_allocataire-nom_adresse_postale',
 ]
+
+# The `adresse_allocataire` JSON key FranceConnect carries beyond partners_lib's core: the
+# QF answer's `destinataire`, under the key MSA already uses for it (clean_msa_lib).
+ADRESSE_EXTRA_FIELDS = {'nom_adresse_postale': 'adresse_allocataire-nom_adresse_postale'}
+
+ADRESSE_COLUMNS = [
+    'adresse_allocataire-voie',
+    'adresse_allocataire-code_postal',
+    'adresse_allocataire-commune',
+    'adresse_allocataire-code_insee',
+    'adresse_allocataire-cplt_adresse',
+    'adresse_allocataire-nom_adresse_postale',
+]
+
+# `code_postal_ville` is one field in the QF answer: '<code postal> <ville>'.
+CODE_POSTAL_VILLE = re.compile(r'^(\d{5})\s+(.+)$')
 
 
 def _to_iso_birthdate(value) -> str:
@@ -690,6 +709,42 @@ def build_cnaf_extra_field_rows(df: pd.DataFrame) -> pd.DataFrame:
     return rows.fillna('')
 
 
+def qf_adresse_columns(adresse) -> dict:
+    """The adresse_allocataire-* scaffold values of a QF answer's `data.adresse`.
+
+    `adresse` is the object or its JSON text, as psql exports it. Anything missing is None,
+    never NaN (see build_psp_columns). The answer carries no INSEE code, and `pays` has no
+    key in the PSP address.
+    """
+    if isinstance(adresse, str):
+        try:
+            adresse = json.loads(adresse) if adresse.strip() else {}
+        except json.JSONDecodeError:
+            adresse = {}
+    if not isinstance(adresse, dict):
+        adresse = {}
+
+    def champ(key):
+        return _texte(adresse.get(key)) or None
+
+    code_postal, commune = None, champ('code_postal_ville')
+    if commune is not None and (match := CODE_POSTAL_VILLE.match(commune)):
+        code_postal, commune = match.group(1), match.group(2).strip()
+
+    complement = ' '.join(filter(None, (champ('complement_information'),
+                                        champ('complement_information_geographique'),
+                                        champ('lieu_dit'))))
+
+    return {
+        'adresse_allocataire-voie': champ('numero_libelle_voie'),
+        'adresse_allocataire-code_postal': code_postal,
+        'adresse_allocataire-commune': commune,
+        'adresse_allocataire-code_insee': None,
+        'adresse_allocataire-cplt_adresse': complement or None,
+        'adresse_allocataire-nom_adresse_postale': champ('destinataire'),
+    }
+
+
 def build_psp_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Projette l'export vers le schéma PSP attendu par generate_new_codes.ipynb.
 
@@ -698,10 +753,10 @@ def build_psp_columns(df: pd.DataFrame) -> pd.DataFrame:
     JSON distinctes, à plat ici.
 
     Crée aussi les colonnes `allocataire-*` et `adresse_allocataire-*` que les sérialiseurs
-    JSON de partners_lib consomment. Toutes celles de l'adresse restent nulles : FranceConnect
-    ne donne ni code organisme, ni téléphone, ni adresse postale, et le parcours ne demande plus
-    la commune de résidence depuis que LCA en est débranché. Les valeurs nulles sont écartées du
-    JSON produit, `adresse_allocataire` vaut donc `{}` pour cette source.
+    JSON de partners_lib consomment. L'adresse est celle du foyer, que la réponse
+    quotient_familial porte (`qf_adresse`, voir qf_adresse_columns) : FranceConnect n'en donne
+    aucune. Sans réponse QF (route AAH, boursier), elle reste nulle et `adresse_allocataire`
+    vaut `{}`, les valeurs nulles étant écartées du JSON.
     """
     df = df.copy()
 
@@ -743,11 +798,11 @@ def build_psp_columns(df: pd.DataFrame) -> pd.DataFrame:
     df['allocataire-code_organisme'] = None
     df['allocataire-telephone'] = None
 
-    df['adresse_allocataire-code_insee'] = None
-    df['adresse_allocataire-voie'] = None
-    df['adresse_allocataire-code_postal'] = None
-    df['adresse_allocataire-commune'] = None
-    df['adresse_allocataire-cplt_adresse'] = None
+    adresses = [qf_adresse_columns(adresse) for adresse in
+                (df['qf_adresse'] if 'qf_adresse' in df.columns else [None] * len(df))]
+    for column in ADRESSE_COLUMNS:
+        df[column] = pd.Series([adresse[column] for adresse in adresses],
+                               index=df.index, dtype=object)
 
     # Chaînes vides -> NaN. Le notebook lit l'export avec keep_default_na=False, donc un champ
     # absent y arrive en '' et non en NaN ; `genre` vaut '' de son côté quand celui de l'enfant

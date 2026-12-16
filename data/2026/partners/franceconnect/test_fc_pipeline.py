@@ -59,6 +59,19 @@ def export_row(**overrides) -> dict:
     return row
 
 
+# The household's address as the QF answer carries it (data.adresse).
+ADRESSE_QF = json.dumps({
+    'destinataire': 'MADAME VORLINE TASMIRAK', 'complement_information': '',
+    'complement_information_geographique': 'RESIDENCE DES BRALUNES',
+    'numero_libelle_voie': '7 RUE DES QUENTAVES', 'lieu_dit': '',
+    'code_postal_ville': '14400 PLOVENTIN', 'pays': 'FRANCE',
+})
+ADRESSE_QF_PSP = {
+    'voie': '7 RUE DES QUENTAVES', 'code_postal': '14400', 'commune': 'PLOVENTIN',
+    'cplt_adresse': 'RESIDENCE DES BRALUNES', 'nom_adresse_postale': 'MADAME VORLINE TASMIRAK',
+}
+
+
 def write_export(tmp_path, rows) -> str:
     """Écrit l'export brut comme psql le fait : virgule, tout entre guillemets."""
     filepath = tmp_path / 'fc_2026_eligible_pending.csv'
@@ -315,6 +328,24 @@ def test_les_trois_etapes_enchainees(tmp_path):
         '11111111-1111-1111-1111-111111111111'
 
 
+def test_l_adresse_qf_part_en_production_et_dans_lamp01(tmp_path):
+    input_filepath = write_export(tmp_path, [export_row(qf_adresse=ADRESSE_QF)])
+    cleaned_filepath = tmp_path / 'FC_2026.csv'
+    cnaf_extra_filepath = tmp_path / 'fc_2026_cnaf_extra_field.csv'
+    with_codes_filepath = tmp_path / 'fc-with-codes.csv'
+    prod_filepath = tmp_path / 'fc-prod.csv'
+    lamp_filepath = tmp_path / 'fc-lamp01.csv'
+
+    pipeline.clean(input_filepath, cleaned_filepath, cnaf_extra_filepath=cnaf_extra_filepath)
+    pipeline.codes.generate_codes_for_file(
+        cleaned_filepath, with_codes_filepath, tmp_path / 'codes.csv')
+    pipeline.split_writeback(with_codes_filepath, tmp_path / 'fc_2026_writeback.csv',
+                             prod_filepath, cnaf_extra_filepath, lamp_filepath)
+
+    for filepath in (prod_filepath, lamp_filepath):
+        assert json.loads(read_psp(filepath).loc[0, 'adresse_allocataire']) == ADRESSE_QF_PSP
+
+
 def write_cnaf_candidats(tmp_path, **overrides) -> str:
     """export_cnaf_candidats.sql's output: the CNAF row of export_row()'s household."""
     filepath = tmp_path / 'fc_2026_cnaf_candidats.csv'
@@ -333,8 +364,9 @@ def write_cnaf_candidats(tmp_path, **overrides) -> str:
 
 
 def test_enrich_cnaf_puis_codes_part_en_production_et_dans_lamp01(tmp_path):
-    """The run with the CNAF completion: clean, enrich-cnaf, codes, writeback."""
-    input_filepath = write_export(tmp_path, [export_row()])
+    """The run with the CNAF completion: clean, enrich-cnaf, codes, writeback. The CNAF
+    address replaces the QF one."""
+    input_filepath = write_export(tmp_path, [export_row(qf_adresse=ADRESSE_QF)])
     cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
     match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
     cnaf_extra_filepath = tmp_path / 'fc_2026_cnaf_extra_field.csv'
@@ -369,7 +401,7 @@ def test_enrich_cnaf_puis_codes_part_en_production_et_dans_lamp01(tmp_path):
 
 
 def test_enrich_cnaf_laisse_intacte_une_ligne_sans_ligne_cnaf(tmp_path):
-    input_filepath = write_export(tmp_path, [export_row()])
+    input_filepath = write_export(tmp_path, [export_row(qf_adresse=ADRESSE_QF)])
     cleaned_filepath = tmp_path / 'fc_2026_non_apparies.csv'
     match_filepath = tmp_path / 'fc_2026_match_candidates.csv'
     enriched_filepath = tmp_path / 'fc_2026_non_apparies_cnaf.csv'
@@ -381,6 +413,7 @@ def test_enrich_cnaf_laisse_intacte_une_ligne_sans_ligne_cnaf(tmp_path):
 
     assert stats['aucun'] == 1
     pd.testing.assert_frame_equal(read_psp(enriched_filepath), read_psp(cleaned_filepath))
+    assert json.loads(read_psp(enriched_filepath).loc[0, 'adresse_allocataire']) == ADRESSE_QF_PSP
 
 
 def test_enrich_cnaf_redonne_le_code_existant_au_lieu_d_en_fabriquer_un(tmp_path):
@@ -484,3 +517,35 @@ def test_split_matched_refuse_un_fichier_qui_ne_vient_pas_du_rapprochement(tmp_p
 
     with pytest.raises(AssertionError):
         pipeline.split_matched(cleaned, ids, tmp_path / 'out.csv')
+
+
+# --- Réparation : adresses-qf ---------------------------------------------------------
+
+def test_adresses_qf_ecrit_l_adresse_de_chaque_code_comme_clean(tmp_path):
+    worker_filepath = tmp_path / 'adresses_qf_worker.csv'
+    pd.DataFrame([
+        {'id_psp': '26-QVRT-ZMLK', 'qf_adresse': ADRESSE_QF},
+        {'id_psp': '26-BRNX-TPLW', 'qf_adresse': json.dumps({'pays': 'FRANCE'})},
+    ]).to_csv(worker_filepath, sep=',', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+    output_filepath = tmp_path / pipeline.ADRESSES_QF_FILENAME
+
+    stats = pipeline.adresses_qf(worker_filepath, output_filepath)
+
+    df = read_psp(output_filepath)
+    assert list(df.columns) == ['id_psp', 'adresse_allocataire']
+    assert list(df['id_psp']) == ['26-QVRT-ZMLK']
+    assert json.loads(df.loc[0, 'adresse_allocataire']) == ADRESSE_QF_PSP
+    assert stats['codes_lus'] == 2
+    assert stats['adresses_vides'] == 1
+    assert stats['adresses'] == 1
+
+
+def test_adresses_qf_sur_un_export_vide(tmp_path):
+    worker_filepath = tmp_path / 'adresses_qf_worker.csv'
+    worker_filepath.write_text('id_psp,qf_adresse\n', encoding='utf-8')
+    output_filepath = tmp_path / pipeline.ADRESSES_QF_FILENAME
+
+    stats = pipeline.adresses_qf(worker_filepath, output_filepath)
+
+    assert stats['adresses'] == 0
+    assert output_filepath.read_text(encoding='utf-8').strip() == '"id_psp";"adresse_allocataire"'
