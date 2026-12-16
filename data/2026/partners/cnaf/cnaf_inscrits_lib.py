@@ -17,8 +17,8 @@ may be the other parent than the one who FranceConnected: the conjoint the CAF n
 quotient_familial answer is tried as a second allocataire persona, as the FranceConnect
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
-framed_csv writes the export as the CNAF takes it, between a PASSPORT line and a FIN line, and
-read_framed_csv reads it back.
+format_output pads CODORG to 3 digits. framed_csv writes the export as the CNAF takes it, between
+a PASSPORT line and a FIN line, and read_framed_csv reads it back.
 
 allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
 07_12_2026_echantillon_cnaf_inscrits.py. non_retrouves_population, non_retrouves_rows and
@@ -70,6 +70,9 @@ OUTPUT_COLUMNS = [
     'CODORG', 'MATRICULE', 'RESPDOS', 'NOMNAIDOS', 'PRENOMDOS', 'DTNAIDOS', 'SEXDOS',
     'NOM_BENEF', 'PRENOMENF', 'DTNAIENF', 'SEXENF',
 ]
+
+# The raw files drop CODORG's leading zero ('41'), the CNAF wants it back ('041').
+CODORG_LENGTH = 3
 
 # The export sent to the CNAF has no column names, but a first and a last line:
 # PASSPORT;<processing date JJ/MM/AAAA>;<processing time HH:MM:SS> and FIN;<row count>.
@@ -380,9 +383,11 @@ def via_conjoint_report(df_inscrits: pd.DataFrame, df_matched: pd.DataFrame) -> 
 def format_output(df_matched: pd.DataFrame, columns: list = OUTPUT_COLUMNS) -> pd.DataFrame:
     """columns, with no duplicate rows, sorted by caisse.
 
-    CODORG is sorted as a number, so '21' comes before '143'.
+    CODORG is zero-padded to CODORG_LENGTH digits and sorted as a number, so '021' comes before
+    '143'.
     """
-    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns].drop_duplicates()
+    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns]
+    df = df.assign(CODORG=df['CODORG'].str.zfill(CODORG_LENGTH)).drop_duplicates()
     return (df.assign(_codorg=pd.to_numeric(df['CODORG'], errors='coerce'))
               .sort_values(['_codorg', 'CODORG', 'MATRICULE', 'NOM_BENEF', 'PRENOMENF'],
                            kind='stable')

@@ -16,7 +16,8 @@ The two raw CNAF files come from data/.env:
   - with a matricule: on matricule + child nom, prenom and birthdate
   - without one: on the five identity fields of cnaf_matricule_fc_lca_matching, 'unique'
     verdicts only, the allocataire being the parent who FranceConnected or the conjoint
-- Write the matched rows of both kinds alike, with the CNAF's raw values and sorted by CODORG,
+- Write the matched rows of both kinds alike, with the CNAF's raw values (CODORG zero-padded to
+  3 digits) and sorted by CODORG,
   to cnaf-<input file name>, without column names, between a PASSPORT;<date>;<heure> line
   stamped with the processing time and a FIN;<row count> line (cnaf_inscrits_lib.framed_csv)
 - Write the identifiers of the inscrits that were not found, and why, to
@@ -150,6 +151,9 @@ def main() -> None:
         print(f"{duplicate_count} beneficiary(ies) sharing the very same raw row with another one, written once")
 
     assert (df_output['CODORG'] != '').all() and (df_output['MATRICULE'] != '').all()
+    codorg_on_3_digits = df_output['CODORG'].str.fullmatch(r'\d{3}')
+    assert codorg_on_3_digits.all(), \
+        f"CODORG not on 3 digits: {sorted(set(df_output.loc[~codorg_on_3_digits, 'CODORG']))}"
 
     output_filepath.write_text(inscrits.framed_csv(df_output, datetime.now()), encoding='utf-8')
     print(f"{len(df_output)} row(s) written to {output_filepath}")
