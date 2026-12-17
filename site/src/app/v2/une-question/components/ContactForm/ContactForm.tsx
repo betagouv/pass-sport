@@ -10,6 +10,7 @@ import { InputsState } from '@/types/Contact';
 import { postContact } from '../../client-agent';
 import styles from './styles.module.scss';
 import { EMAIL_REGEX } from '@/utils/email';
+import { CONTACT_SUBJECT_MAX_LENGTH } from '@/app/constants/contact';
 import { CONTACT_PAGE_QUERYPARAMS } from '@/app/constants/search-query-params';
 import { useSearchParams } from 'next/navigation';
 import { MATOMO_CATEGORY, trackEvent } from '@/utils/matomo';
@@ -30,11 +31,19 @@ const proReasons = {
   'club-other': `Autre`,
 };
 
+// Reason sent along with a free-text subject: reasons feed the Crisp segments and Matomo,
+// where what the user typed must never end up.
+const FREE_SUBJECT_REASON: keyof typeof visitorReasons = 'benef-other';
+
+// No code is sent any more once the campaign is closed.
+const CODE_NOT_RECEIVED_REASON: keyof typeof proReasons = 'club-paiement-phase1';
+
 const initialInputsState: InputsState = {
   firstname: { state: 'default', errorMsg: '' },
   lastname: { state: 'default', errorMsg: '' },
   email: { state: 'default', errorMsg: '' },
   reason: { state: 'default', errorMsg: '' },
+  subject: { state: 'default', errorMsg: '' },
   message: { state: 'default', errorMsg: '' },
   consent: { state: 'default', errorMsg: '' },
   siret: { state: 'default', errorMsg: '' },
@@ -46,6 +55,7 @@ export const mapper: Record<keyof InputsState, string> = {
   lastname: 'Le nom de famille est requis',
   email: "L'email est requis",
   reason: "L'objet du message est requis",
+  subject: "L'objet du message est requis",
   message: 'Le message est requis',
   consent: 'Veuiller cocher cette case',
   siret: 'Le SIRET est requis',
@@ -58,9 +68,11 @@ const SIRET_FORMAT_ERROR_MSG = 'Le SIRET doit contenir 14 chiffres.';
 interface Props {
   closeFn: VoidFunction;
   isProVersion: boolean;
+  closed: boolean;
 }
 
-const ContactForm = ({ closeFn, isProVersion }: Props) => {
+const ContactForm = ({ closeFn, isProVersion, closed }: Props) => {
+  const hasFreeSubject = closed && !isProVersion;
   const formRef = useRef<HTMLFormElement>(null);
   const [inputStates, setInputStates] = useState<InputsState>(initialInputsState);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -77,7 +89,7 @@ const ContactForm = ({ closeFn, isProVersion }: Props) => {
       { name: 'firstname', isMandatory: true },
       { name: 'lastname', isMandatory: true },
       { name: 'email', isMandatory: true },
-      { name: 'reason', isMandatory: true },
+      { name: hasFreeSubject ? 'subject' : 'reason', isMandatory: true },
       { name: 'message', isMandatory: true },
       { name: 'consent', isMandatory: true },
       { name: 'rna', isMandatory: false },
@@ -195,7 +207,11 @@ const ContactForm = ({ closeFn, isProVersion }: Props) => {
     }
   };
 
-  const reasons = isProVersion ? proReasons : visitorReasons;
+  const reasons = Object.fromEntries(
+    Object.entries(isProVersion ? proReasons : visitorReasons).filter(
+      ([key]) => !closed || key !== CODE_NOT_RECEIVED_REASON,
+    ),
+  );
 
   return (
     <>
@@ -393,45 +409,68 @@ const ContactForm = ({ closeFn, isProVersion }: Props) => {
             </div>
 
             <div>
-              <Select
-                label={
-                  <>
-                    Objet de la demande <span className="text--required">*</span>
-                  </>
-                }
-                nativeSelectProps={{
-                  name: 'reason',
-                  onBlur: (e) => {
-                    const inputIsValid = e.target?.checkValidity();
+              {hasFreeSubject ? (
+                <>
+                  <input type="hidden" name="reason" value={FREE_SUBJECT_REASON} />
+                  <Input
+                    label={
+                      <>
+                        Objet de la demande <span className="text--required">*</span>
+                      </>
+                    }
+                    nativeInputProps={{
+                      name: 'subject',
+                      maxLength: CONTACT_SUBJECT_MAX_LENGTH,
+                      onBlur: (e) => onInputChanged(e.target.value, 'subject'),
+                      onChange: (e: ChangeEvent<HTMLInputElement>) =>
+                        onInputChanged(e.target.value, 'subject'),
+                      required: true,
+                    }}
+                    state={inputStates.subject.state}
+                    stateRelatedMessage={inputStates.subject.errorMsg}
+                  />
+                </>
+              ) : (
+                <Select
+                  label={
+                    <>
+                      Objet de la demande <span className="text--required">*</span>
+                    </>
+                  }
+                  nativeSelectProps={{
+                    name: 'reason',
+                    onBlur: (e) => {
+                      const inputIsValid = e.target?.checkValidity();
 
-                    setInputStates({
-                      ...inputStates,
-                      reason: {
-                        state: inputIsValid ? 'default' : 'error',
-                        errorMsg: !inputIsValid ? mapper['reason'] : '',
-                      },
-                    });
-                  },
-                  onChange: (e: SyntheticEvent<HTMLSelectElement>) =>
-                    onInputChanged(e.currentTarget.value, 'reason'),
-                  defaultValue: segmentValue in reasons ? segmentValue : '',
-                  required: true,
-                }}
-                state={inputStates.reason.state}
-                stateRelatedMessage={inputStates.reason.errorMsg}
-              >
-                <React.Fragment key=".0">
-                  <option disabled hidden value="">
-                    Veuillez sélectionner un objet
-                  </option>
-
-                  {Object.entries(reasons).map(([key, value]) => (
-                    <option value={key} key={`${isProVersion ? 'pro' : 'visitor'}_${key}`}>
-                      {value}
+                      setInputStates({
+                        ...inputStates,
+                        reason: {
+                          state: inputIsValid ? 'default' : 'error',
+                          errorMsg: !inputIsValid ? mapper['reason'] : '',
+                        },
+                      });
+                    },
+                    onChange: (e: SyntheticEvent<HTMLSelectElement>) =>
+                      onInputChanged(e.currentTarget.value, 'reason'),
+                    defaultValue: segmentValue in reasons ? segmentValue : '',
+                    required: true,
+                  }}
+                  state={inputStates.reason.state}
+                  stateRelatedMessage={inputStates.reason.errorMsg}
+                >
+                  <React.Fragment key=".0">
+                    <option disabled hidden value="">
+                      Veuillez sélectionner un objet
                     </option>
-                  ))}
-                </React.Fragment>
-              </Select>
+
+                    {Object.entries(reasons).map(([key, value]) => (
+                      <option value={key} key={`${isProVersion ? 'pro' : 'visitor'}_${key}`}>
+                        {value}
+                      </option>
+                    ))}
+                  </React.Fragment>
+                </Select>
+              )}
             </div>
 
             <Input

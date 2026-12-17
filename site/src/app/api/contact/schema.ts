@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONTACT_SUBJECT_MAX_LENGTH } from '@/app/constants/contact';
 
 export const CONTACT_REASONS = [
   'fc-qf',
@@ -20,6 +21,7 @@ export const contactFormSchema = z
     lastname: z.string().min(1).max(100),
     message: z.string().min(1).max(10_000),
     reason: z.enum(CONTACT_REASONS),
+    subject: z.string().min(1).max(CONTACT_SUBJECT_MAX_LENGTH).optional(),
     isProRequest: z.boolean(),
     siret: z
       .string()

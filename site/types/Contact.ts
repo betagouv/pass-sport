@@ -5,6 +5,7 @@ export interface InputsState {
   lastname: InputState;
   email: InputState;
   reason: InputState;
+  subject: InputState;
   message: InputState;
   consent: InputState;
   siret: InputState;
