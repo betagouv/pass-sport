@@ -1,7 +1,7 @@
 """Les étapes Python de la source FranceConnect, en bibliothèque et en ligne de commande.
 
 Le processus complet est décrit par README.md. Ses étapes Python vivent ici, derrière une
-CLI à sept sous-commandes :
+CLI à huit sous-commandes :
 
     python fc_pipeline.py clean          # étape 2 — export brut -> schéma PSP
     python fc_pipeline.py split-matched  # étape 2b — écarter les bénéficiaires déjà en base
@@ -10,6 +10,8 @@ CLI à sept sous-commandes :
     python fc_pipeline.py writeback      # étape 4a — CSV de prod + couples pour le SQL
     python fc_pipeline.py campagne       # « ouverte » ou « fermee », pour les scripts shell
     python fc_pipeline.py adresses-qf    # réparation — adresse QF des codes déjà fabriqués
+    python fc_pipeline.py matricules-cnaf-prepare  # réparation — origine et matricule CNAF,
+    python fc_pipeline.py matricules-cnaf-build    # avant puis après export_cnaf_candidats.sql
 
 Ce module est le seul endroit où ces enchaînements existent : les notebooks du dossier
 l'appellent, et run_fc_pipeline.sh — le point d'entrée de la cron — aussi. Un passage
@@ -55,11 +57,12 @@ WRITEBACK_FILENAME = 'fc_2026_writeback.csv'
 
 # Ce que l'identité pivot FranceConnect donne en plus du tronc commun des fichiers
 # partenaires : ni la CNAF ni le CNOUS n'exportent la date et le lieu de naissance de
-# l'allocataire.
+# l'allocataire. Plus `origine`, qui distingue un code fabriqué ici d'un code de fichier.
 ALLOCATAIRE_EXTRA_FIELDS = {
     'date_naissance': 'allocataire-date_naissance',
     'code_insee_commune_naissance': 'allocataire-code_insee_naissance',
     'code_pays_naissance': 'allocataire-code_pays_naissance',
+    'origine': 'allocataire-origine',
 }
 
 SOURCE = 'FC'
@@ -408,6 +411,93 @@ def adresses_qf(worker_export_filepath, output_filepath) -> dict:
     }
 
 
+# --- Réparation : origine, matricule et adresse CNAF des codes déjà fabriqués -------
+
+# Noms FIGÉS : export_cnaf_candidats.sql lit le premier, reparation_codes_fc_lamp01.sql et
+# reparation_codes_fc_lca.sql le second, pour la même raison que WRITEBACK_FILENAME.
+NON_APPARIES_FILENAME = 'fc_2026_non_apparies.csv'
+CODES_FC_FILENAME = 'fc_2026_codes_fc.csv'
+
+
+def _read_semicolon_csv(filepath) -> pd.DataFrame:
+    return pd.read_csv(filepath, sep=';', encoding='utf-8', dtype=str, keep_default_na=False)
+
+
+def matricules_cnaf_prepare(worker_export_filepath, codes_filepath, export_filepath,
+                            cleaned_filepath, match_filepath, unmatched_filepath) -> dict:
+    """Cleans the codes export_codes_fabriques.sql exported, as clean does for new ones.
+
+    Writes the eligibility_result_id;id_psp of every code, the export without its code (clean
+    refuses one), clean's two outputs, and its CAF rows in the shape export_cnaf_candidats.sql
+    reads, for matricules_cnaf_build once lamp01 has answered.
+    """
+    df = pd.read_csv(worker_export_filepath, sep=',', encoding='utf-8', dtype=str,
+                     keep_default_na=False)
+    fabriques = df[['eligibility_result_id', 'pass_sport_code']].rename(
+        columns={'pass_sport_code': 'id_psp'})
+    assert fabriques['id_psp'].is_unique
+    assert fabriques['eligibility_result_id'].is_unique, "deux codes pour une même ligne du worker"
+    fabriques.to_csv(codes_filepath, sep=';', index=False, encoding='utf-8')
+    df.drop(columns='pass_sport_code').to_csv(
+        export_filepath, index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+
+    stats_clean = clean(export_filepath, cleaned_filepath, match_filepath)
+
+    cleaned = pd.read_csv(cleaned_filepath, sep=';', encoding='utf-8', dtype=str,
+                          keep_default_na=False, quoting=csv.QUOTE_ALL)
+    caf = cleaned[enrichment.select_caf(cleaned)]
+    caf[enrichment.CNAF_EXPORT_INPUT_COLUMNS].to_csv(
+        unmatched_filepath, sep=';', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+
+    return {
+        'codes': len(fabriques),
+        'nettoyes': len(cleaned),
+        'ecartes_par_clean': len(fabriques) - len(cleaned),
+        'candidats_caf': len(caf),
+        'par_organisme_situation': stats_clean['par_organisme_situation'],
+        'sortie': str(unmatched_filepath),
+    }
+
+
+def matricules_cnaf_build(codes_filepath, cleaned_filepath, match_filepath,
+                          cnaf_candidats_filepath, output_filepath, duplicates_filepath,
+                          report_filepath) -> dict:
+    """The row reparation_codes_fc_*.sql writes for each code, after the CNAF matching.
+
+    Runs enrich, the cron's CNAF complement, on the CAF codes matricules_cnaf_prepare kept.
+    Every code gets a row, for its origine; only a 'unique' one the connected allocataire
+    reached carries the CNAF matricule, code organisme and address. A 'unique' child already
+    holding another CAF code under that matricule follows the same rule, and is listed.
+    """
+    fabriques = _read_semicolon_csv(codes_filepath)
+    cleaned = pd.read_csv(cleaned_filepath, sep=';', encoding='utf-8', dtype=str,
+                          keep_default_na=False, quoting=csv.QUOTE_ALL)
+    candidats = _read_semicolon_csv(match_filepath)
+    cnaf_candidats = _read_semicolon_csv(cnaf_candidats_filepath)
+
+    df_complete, rapport = enrichment.enrich(cleaned, candidats, cnaf_candidats)
+    rapport = enrichment.without_own_code(rapport, fabriques)
+    lignes, doublons = enrichment.repair_rows(fabriques, df_complete, rapport)
+    assert len(lignes) == len(fabriques)
+
+    lignes.to_csv(output_filepath, sep=';', index=False, encoding='utf-8', quoting=csv.QUOTE_ALL)
+    doublons.to_csv(duplicates_filepath, sep=';', index=False, encoding='utf-8')
+    rapport.to_csv(report_filepath, sep=';', index=False, encoding='utf-8')
+
+    resume = enrichment.summarize(rapport)
+    del resume['codes_redonnes']
+    return {
+        'codes': len(fabriques),
+        **resume,
+        'doublons': len(doublons),
+        'doublons_completes': int(doublons['complete'].sum()),
+        'lignes_cnaf_lues': len(cnaf_candidats),
+        'sortie': str(output_filepath),
+        'doublons_sortie': str(duplicates_filepath),
+        'rapport': str(report_filepath),
+    }
+
+
 # --- CLI ---------------------------------------------------------------------------
 
 def print_stats(stats: dict) -> None:
@@ -479,6 +569,22 @@ def _cmd_writeback(args) -> dict:
 
 def _cmd_adresses_qf(args) -> dict:
     return adresses_qf(args.input, args.output)
+
+
+def _cmd_matricules_cnaf_prepare(args) -> dict:
+    out = Path(args.dir)
+    return matricules_cnaf_prepare(
+        args.input, out / 'codes.csv', out / 'codes_fabriques_sans_code.csv',
+        out / 'fc_2026_clean.csv', out / 'fc_2026_match_candidates.csv',
+        out / NON_APPARIES_FILENAME)
+
+
+def _cmd_matricules_cnaf_build(args) -> dict:
+    out = Path(args.dir)
+    return matricules_cnaf_build(
+        out / 'codes.csv', out / 'fc_2026_clean.csv', out / 'fc_2026_match_candidates.csv',
+        args.cnaf_candidats, out / CODES_FC_FILENAME, out / 'doublons_cnaf.csv',
+        out / 'rapport_matricules_cnaf.csv')
 
 
 def main(argv=None) -> int:
@@ -556,6 +662,21 @@ def main(argv=None) -> int:
     adresses_parser.add_argument(
         '--output', required=True, help=f"couples id_psp;adresse_allocataire ({ADRESSES_QF_FILENAME})")
     adresses_parser.set_defaults(func=_cmd_adresses_qf)
+
+    prepare_parser = subparsers.add_parser(
+        'matricules-cnaf-prepare',
+        help="réparation — nettoie les codes déjà fabriqués avant la recherche CNAF")
+    prepare_parser.add_argument('--input', required=True, help="sortie de export_codes_fabriques.sql")
+    prepare_parser.add_argument('--dir', required=True, help="dossier de la réparation")
+    prepare_parser.set_defaults(func=_cmd_matricules_cnaf_prepare)
+
+    build_parser = subparsers.add_parser(
+        'matricules-cnaf-build',
+        help=f"réparation — origine et matricule CNAF de chaque code ({CODES_FC_FILENAME})")
+    build_parser.add_argument('--dir', required=True, help="dossier de matricules-cnaf-prepare")
+    build_parser.add_argument(
+        '--cnaf-candidats', required=True, help="sortie de export_cnaf_candidats.sql")
+    build_parser.set_defaults(func=_cmd_matricules_cnaf_build)
 
     args = parser.parse_args(argv)
     if args.command == 'writeback' and (args.cnaf_extra is None) != (args.lamp_out is None):

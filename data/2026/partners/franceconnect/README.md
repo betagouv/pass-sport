@@ -405,6 +405,12 @@ select count(*) from eligibility_results where verdict = 'eligible_pending';
   boursier sans QF), l'adresse vaut `{}`. Rien ne rend ce champ obligatoire : les colonnes
   requises sont `nom, prenom, date_naissance, genre` (`partners_lib.NECESSARY_COLUMNS`) plus
   `situation`.
+- **l'origine** — le JSON `allocataire` de chaque ligne reçoit `"origine": "FC"`
+  (`clean_fc_lib.ORIGINE`). C'est ce qui distingue, dans LCA comme dans lamp01, un code fabriqué
+  ici d'un code injecté depuis un fichier partenaire, qui n'a pas cette clé. Un code que le
+  rapprochement retrouve reste celui du fichier : il n'est pas marqué. lamp01 range la clé dans
+  `allocataire_origine` ([03-allocataire-origine.sql](../../../../lamp01/db-init/03-allocataire-origine.sql)).
+  La cron ajoute cette colonne, si elle manque, avant chaque injection dans lamp01.
 
 Ces règles vivent dans `clean_fc_lib.py` ; leur enchaînement, dans `fc_pipeline.clean` :
 
@@ -443,17 +449,20 @@ Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
     genre contradictoires écartent la paire.
   - Il essaie les deux noms de l'enfant et ceux de l'allocataire, puis le conjoint qu'a déclaré
     la CAF.
-- **Seul un verdict `unique`** complète la ligne. Le JSON `allocataire` reçoit `matricule` (sur
-  7 chiffres) et `code_organisme`. L'adresse CNAF, code INSEE compris, remplace l'adresse QF
+- **Seul un verdict `unique` trouvé par l'allocataire connecté** complète la ligne. Le JSON
+  `allocataire` reçoit `matricule` (sur 7 chiffres) et `code_organisme`. L'adresse CNAF, code INSEE compris, remplace l'adresse QF
   dans `adresse_allocataire`. Le nom et le
   prénom restent ceux de FranceConnect, car `match_beneficiaires.sql` en a besoin pour
   retrouver ces codes.
+- **Un `unique` trouvé par le seul conjoint** n'est pas complété. Le matricule est alors celui de
+  l'autre parent, alors que les fichiers envoyés à la CAF portent le nom et le prénom du
+  connecté : ils ne correspondraient pas.
 - **`ambigu` et `aucun`** partent comme avant.
 
 Le journal compte :
 - les candidats CAF, les complétés, les ambigus et les `aucun` ;
 - les enfants retrouvés dont l'allocataire ne correspond pas ;
-- les complétés par le conjoint ;
+- les `unique` laissés sans matricule car trouvés par le conjoint (`non_completes_via_conjoint`) ;
 - `codes_redonnes` : l'enfant a déjà un code CAF sous ce matricule, que
   `match_beneficiaires.sql` n'a pas retrouvé. Il ne reçoit pas de second code : son plus ancien
   code existant (`id_psp_en_base` du rapport, le plus ancien d'abord) part dans
@@ -681,3 +690,82 @@ Limites :
 - l'adresse QF n'a pas de code INSEE, donc l'index LCA sur `code_insee` ne retrouve pas ces
   lignes ;
 - les codes AAH n'ont pas d'adresse, faute d'appel QF sur cette route.
+
+## Réparer l'origine et le matricule des codes déjà fabriqués
+
+Les codes fabriqués avant le marqueur `origine` n'en portent pas. Ceux d'avant le complément
+CNAF sont partis sans matricule ni `code_organisme`. La réparation fait trois choses :
+- elle marque chaque code **fabriqué** (`psp.code_writeback`) avec `origine: "FC"` ;
+- elle cherche chaque code CAF dans les fichiers CNAF avec le matching de la cron ;
+- pour un verdict `unique` trouvé par l'allocataire connecté, elle ajoute le matricule et la
+  caisse, et remplace l'adresse par l'adresse CNAF. Un `unique` trouvé par le seul conjoint n'est
+  pas complété, comme dans la cron.
+
+Un code retrouvé (`psp.code_match_base`) n'est pas touché : il appartient à une ligne de fichier.
+
+```text
+ base worker (tunnel, lecture seule)
+   export_codes_fabriques.sql      un code par write-back, identités et réponses API d'avant lui
+        │
+        ▼
+ fc_pipeline.py matricules-cnaf-prepare   clean de la cron, réutilisé tel quel
+        │                                 -> fc_2026_non_apparies.csv (codes CAF seulement)
+        ▼
+ lamp01 (lecture seule)
+   export_cnaf_candidats.sql       lignes CNAF nées le même jour + codes CAF déjà en base
+        │
+        ▼
+ fc_pipeline.py matricules-cnaf-build     enrich de la cron (deux noms, conjoint QF)
+        │                                 -> fc_2026_codes_fc.csv, un code par ligne
+        │                                    (matricule, caisse et adresse vides sauf « unique »)
+        │                                 -> doublons_cnaf.csv, rapport_matricules_cnaf.csv
+        ▼
+ psql à la main, à blanc d'abord : lamp01, puis LCA préprod, puis LCA prod
+   reparation_codes_fc_lamp01.sql / reparation_codes_fc_lca.sql
+```
+
+1. Sur le lamp, préparer le CSV. Le script ouvre un tunnel vers la base du worker (port local
+   `FC_REPARATION_TUNNEL_PORT`, 10005 par défaut) et ne fait que lire, dans le worker comme dans
+   lamp01 :
+
+   ```bash
+   ./run_reparation_matricule_cnaf.sh
+   ```
+
+   Tout est rangé dans `run/reparation-matricule-cnaf-<AAAA-MM-JJTHH-MM-SS>/`. Le script finit en
+   affichant les commandes de l'étape suivante.
+
+2. Depuis ce dossier (le `\copy` lit `fc_2026_codes_fc.csv` à cet endroit), jouer chaque script
+   **à blanc** d'abord (`-v dry_run=1`), puis pour de bon :
+   - `reparation_codes_fc_lamp01.sql` sur lamp01, dans les colonnes aplaties. Il ajoute
+     `allocataire_origine` à une base créée avant cette colonne ;
+   - `reparation_codes_fc_lca.sql` sur la BDD LCA de préproduction, puis de production. Les clés
+     sont fusionnées dans le JSON `allocataire`, dont les autres clés sont gardées.
+
+Règles d'écriture :
+- `origine` n'est posée que là où elle est vide ;
+- le matricule, la caisse et l'adresse CNAF ne vont que sur une ligne `organisme = 'CAF'` sans
+  matricule. L'adresse CNAF remplace l'adresse en place, sauf si elle est vide ;
+- un script rejoué ne met plus rien à jour, et `updated_at` suit chaque ligne écrite.
+
+Chaque script affiche sept comptes :
+- `lignes_csv = codes_trouves + id_psp_introuvables` ;
+- parmi les codes trouvés, `origines_posees` et `matricules_poses` ;
+- `deja_renseignes` : codes dont le CSV porte un matricule, mais qui en avaient déjà un ;
+- `autre_caisse` : codes dont le CSV porte un matricule, mais dont l'organisme en base n'est pas
+  CAF. Ils sont laissés sans
+  matricule, comme le veut la règle « même caisse ».
+
+**Doublons.** Un code `unique` dont l'enfant détient déjà un autre code CAF sous ce matricule
+suit la même règle que les autres : complété s'il a été trouvé par l'allocataire connecté, laissé
+sans matricule s'il l'a été par le conjoint. Tous sont listés dans `doublons_cnaf.csv` : `id_psp`,
+les autres codes (`id_psp_en_base`, le plus ancien d'abord), le matricule, `score`,
+`via_conjoint` et `complete` (le code a-t-il reçu le matricule). Rien n'est révoqué. Le code réparé
+n'est jamais compté comme son propre doublon, même au second passage.
+
+Limites :
+- `ambigu`, `aucun` et les `unique` trouvés par le conjoint restent sans matricule, avec la
+  seule origine ;
+- un code dont `clean` écarte la ligne (doublon d'identité, ligne incomplète) reçoit l'origine,
+  mais pas de matricule ;
+- l'application LCA doit tolérer la clé `origine` dans `allocataire`, à confirmer avec son équipe.

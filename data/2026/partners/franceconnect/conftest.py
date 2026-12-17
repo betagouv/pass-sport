@@ -26,6 +26,7 @@ def pg():
          '-e', 'POSTGRES_PASSWORD=test',
          '-e', 'POSTGRES_USER=u_passsport',
          '-e', 'POSTGRES_DB=passsport',
+         '-p', '127.0.0.1::5432',
          '-v', f'{DB_INIT_DIR}:/docker-entrypoint-initdb.d:ro',
          'postgres:18-alpine'],
         capture_output=True, text=True)
@@ -49,3 +50,10 @@ def pg():
         yield name
     finally:
         subprocess.run(['docker', 'stop', name], capture_output=True)
+
+
+@pytest.fixture(scope='session')
+def pg_port(pg) -> str:
+    """The host port of pg's server, for the tools run outside the container (inject_csv.sh)."""
+    return subprocess.run(['docker', 'port', pg, '5432'], capture_output=True, text=True,
+                          check=True).stdout.strip().rsplit(':', 1)[1]

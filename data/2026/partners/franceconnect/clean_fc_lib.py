@@ -140,6 +140,7 @@ FINAL_COLUMNS_TO_DROP = [
     'allocataire-genre',
     'allocataire-code_insee_naissance',
     'allocataire-code_pays_naissance',
+    'allocataire-origine',
     # charpente repliée dans la colonne JSON `adresse_allocataire`
     'adresse_allocataire-voie',
     'adresse_allocataire-code_postal',
@@ -161,6 +162,10 @@ ADRESSE_COLUMNS = [
     'adresse_allocataire-cplt_adresse',
     'adresse_allocataire-nom_adresse_postale',
 ]
+
+# The `origine` key of the allocataire JSON: tells a code this pipeline minted from one
+# injected from a partner file, which carries no such key.
+ORIGINE = 'FC'
 
 # `code_postal_ville` is one field in the QF answer: '<code postal> <ville>'.
 CODE_POSTAL_VILLE = re.compile(r'^(\d{5})\s+(.+)$')
@@ -797,6 +802,7 @@ def build_psp_columns(df: pd.DataFrame) -> pd.DataFrame:
         if 'crous_ine' in df.columns else None
     df['allocataire-code_organisme'] = None
     df['allocataire-telephone'] = None
+    df['allocataire-origine'] = ORIGINE
 
     adresses = [qf_adresse_columns(adresse) for adresse in
                 (df['qf_adresse'] if 'qf_adresse' in df.columns else [None] * len(df))]
