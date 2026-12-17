@@ -115,58 +115,61 @@ export default async function Accueil() {
                 d&apos;un environnement structurant, éducatif et sécurisé.
               </p>
             </section>
-            <section>
-              <h2 className="fr-mb-2w fr-h1">Comment recevoir mon pass Sport ?</h2>
-              <p className="fr-mb-2w">
-                Les codes pass Sport ont été envoyés par courrier électronique entre le 9 et le 13
-                septembre 2026 aux personnes éligibles, à l&apos;adresse e-mail transmise par les
-                organismes partenaires (<CAF />, <MSA />, <CROUS />
-                ).
-              </p>
+            {!closed && (
+              <>
+                <section>
+                  <h2 className="fr-mb-2w fr-h1">Comment recevoir mon pass Sport ?</h2>
+                  <p className="fr-mb-2w">
+                    Les codes pass Sport ont été envoyés par courrier électronique entre le 9 et le
+                    13 septembre 2026 aux personnes éligibles, à l&apos;adresse e-mail transmise par
+                    les organismes partenaires (<CAF />, <MSA />, <CROUS />
+                    ).
+                  </p>
 
-              <p className="fr-mb-2w">
-                Si plusieurs de vos enfants mineurs sont éligibles au pass Sport, vous avez reçu un
-                courrier électronique distinct pour chacun d&apos;eux, avec leur code personnel.
-              </p>
+                  <p className="fr-mb-2w">
+                    Si plusieurs de vos enfants mineurs sont éligibles au pass Sport, vous avez reçu
+                    un courrier électronique distinct pour chacun d&apos;eux, avec leur code
+                    personnel.
+                  </p>
 
-              {!closed && (
-                <p className="fr-mb-2w">
-                  Vous n&apos;avez pas reçu ou retrouvé votre code ? Vous pouvez faire une demande
-                  directement en ligne depuis le test d&apos;éligibilité, accessible en haut de
-                  cette page. Si votre éligibilité est confirmée, votre code vous sera envoyé par
-                  e-mail dans un délai pouvant aller jusqu&apos;à 72 heures.
-                </p>
-              )}
-            </section>
-            <section>
-              <h2 className="fr-mb-2w fr-h1">Où et comment utiliser le pass Sport ?</h2>
-              <p className="fr-mb-2w">
-                Pour l&apos;utiliser, il suffira de présenter votre code à votre club ou salle de
-                sport au moment de l&apos;inscription. S’il l&apos;accepte, celui-ci déduira
-                automatiquement 50 € de la licence ou de l&apos;abonnement au moment de
-                l&apos;inscription.
-              </p>
-              <p className="fr-mb-2w">
-                Il peut être utilisé dans plus de 85 000 clubs et salles de sport partout en France.
-                Vous pouvez{' '}
-                <Link
-                  href="/v2/trouver-un-club"
-                  target="_blank"
-                  title="consulter une liste indicative des établissements cartographie - nouvelle fenêtre"
-                >
-                  consulter une liste indicative des établissements cartographie
-                </Link>
-                .
-              </p>
-              <p className="fr-mb-2w">
-                Si le club qui vous intéresse ne figure pas sur la liste, il est possible qu&apos;il
-                soit partenaire mais non référencé. N&apos;hésitez pas à vérifier directement auprès
-                du club ou de la salle de sport.
-              </p>
-              <p className="fr-mb-4w">
-                Le pass Sport est valable du 1er septembre au 31 décembre 2026.
-              </p>
-            </section>
+                  <p className="fr-mb-2w">
+                    Vous n&apos;avez pas reçu ou retrouvé votre code ? Vous pouvez faire une demande
+                    directement en ligne depuis le test d&apos;éligibilité, accessible en haut de
+                    cette page. Si votre éligibilité est confirmée, votre code vous sera envoyé par
+                    e-mail dans un délai pouvant aller jusqu&apos;à 72 heures.
+                  </p>
+                </section>
+                <section>
+                  <h2 className="fr-mb-2w fr-h1">Où et comment utiliser le pass Sport ?</h2>
+                  <p className="fr-mb-2w">
+                    Pour l&apos;utiliser, il suffira de présenter votre code à votre club ou salle
+                    de sport au moment de l&apos;inscription. S’il l&apos;accepte, celui-ci déduira
+                    automatiquement 50 € de la licence ou de l&apos;abonnement au moment de
+                    l&apos;inscription.
+                  </p>
+                  <p className="fr-mb-2w">
+                    Il peut être utilisé dans plus de 85 000 clubs et salles de sport partout en
+                    France. Vous pouvez{' '}
+                    <Link
+                      href="/v2/trouver-un-club"
+                      target="_blank"
+                      title="consulter une liste indicative des établissements cartographie - nouvelle fenêtre"
+                    >
+                      consulter une liste indicative des établissements cartographie
+                    </Link>
+                    .
+                  </p>
+                  <p className="fr-mb-2w">
+                    Si le club qui vous intéresse ne figure pas sur la liste, il est possible
+                    qu&apos;il soit partenaire mais non référencé. N&apos;hésitez pas à vérifier
+                    directement auprès du club ou de la salle de sport.
+                  </p>
+                  <p className="fr-mb-4w">
+                    Le pass Sport est valable du 1er septembre au 31 décembre 2026.
+                  </p>
+                </section>
+              </>
+            )}
             <section>
               <h2 className="fr-mb-2w fr-h1">Une question ?</h2>
               <p className="fr-mb-4w">

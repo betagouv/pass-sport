@@ -32,7 +32,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     throw e;
   }
 
-  const { isProRequest, firstname, lastname, email, reason, message, siret, rna } = body;
+  const { isProRequest, firstname, lastname, email, reason, subject, message, siret, rna } = body;
 
   try {
     const conversation = await crispClient.website.createNewConversation(envVars.CRISP_WEBSITE);
@@ -57,6 +57,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     await crispClient.website.updateConversationMetas(envVars.CRISP_WEBSITE, sessionId, {
       nickname: `${firstname} ${lastname}`,
       email,
+      ...(subject && { subject }),
       data: { email, siret: siret || '', rna: rna || '' },
       segments: [
         byWhoSegment,

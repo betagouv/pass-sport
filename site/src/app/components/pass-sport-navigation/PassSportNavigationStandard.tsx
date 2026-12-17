@@ -149,13 +149,7 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
       {closed ? (
         <Notice
           severity="info"
-          title="La campagne pass Sport 2026-2027 est fermée depuis le 31 décembre 2026."
-          description="Il n’est plus possible de demander un code. Si vous avez déjà obtenu un code, vous pouvez le retrouver avec FranceConnect."
-          link={{
-            // Notice opens its link in a new tab by default.
-            linkProps: { href: '/v2/test-eligibilite', target: '_self', rel: undefined },
-            text: 'Retrouver mon code',
-          }}
+          title="La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026."
         />
       ) : (
         <Notice

@@ -9,6 +9,7 @@ import { CATEGORY_IDENTIFIERS } from '@/types/Faq';
 import SegmentedFaq from '@/app/v2/une-question/components/SegmentedFaq/SegmentedFaq';
 import { DISPLAY_TYPE } from '@/app/constants/display-type';
 import { getCategoriesWithArticles } from '@/app/v2/une-question/server-agent';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -52,7 +53,10 @@ export default async function Questions({
           proArticles={proArticles}
           displayType={displayType}
         />
-        <ContactSection isProVersion={displayType === DISPLAY_TYPE.PRO} />
+        <ContactSection
+          isProVersion={displayType === DISPLAY_TYPE.PRO}
+          closed={isPasSportClosed()}
+        />
       </main>
 
       <SocialMediaPanel titleAs="h2" />

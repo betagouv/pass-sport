@@ -15,6 +15,7 @@ export const postContact = async (request: FormData, isProRequest: boolean): Pro
 
   const siret = request.get('siret') as string;
   const rna = request.get('rna') as string;
+  const subject = request.get('subject') as string;
 
   if (siret) {
     body.siret = siret;
@@ -23,6 +24,11 @@ export const postContact = async (request: FormData, isProRequest: boolean): Pro
   if (rna) {
     body.rna = rna;
   }
+
+  if (subject) {
+    body.subject = subject;
+  }
+
   return fetch('/api/contact', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

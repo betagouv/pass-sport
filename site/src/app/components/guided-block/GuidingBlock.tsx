@@ -1,4 +1,5 @@
 import styles from './styles.module.scss';
+import { ReactNode } from 'react';
 import Link, { LinkProps } from 'next/link';
 import cn from 'classnames';
 import KnowMore from '@/app/components/know-more/KnowMore';
@@ -13,7 +14,7 @@ export type GuidingBlockProps = {
   }[];
   knowMore?: {
     title: string;
-    description: string;
+    description: ReactNode;
   };
   fullWidth?: boolean;
   headingLevel?: number;
