@@ -10,7 +10,9 @@ CNAF export of the inscrits (cnaf_inscrits_lib).
 
 Each beneficiary is tried under both names of the child and of the allocataire (birth and
 usage name, as match_beneficiaires.sql does), and under the conjoint the CAF named in its
-quotient_familial answer: the CNAF's responsable du dossier may be the other parent.
+quotient_familial answer: the CNAF's responsable du dossier may be the other parent. A child
+reached through the conjoint only is not completed (completable): the files sent to the CAF
+carry FranceConnect's allocataire, whose nom and prénom must match the matricule's holder.
 
 A 'unique' child the CNAF ties to a code already in beneficiaires gets that code back instead of
 a new one (existing_codes): diagnostic_cnaf_faux_positifs.py found no such code held by another
@@ -61,7 +63,7 @@ CONFIRMED_COLUMNS = ['eligibility_result_id', 'id_psp']
 REPAIR_COLUMNS = ['id_psp', 'matricule', 'code_organisme', 'adresse_allocataire']
 DUPLICATE_COLUMNS = [
     'id_psp', 'id_psp_en_base', 'matricule', 'code_organisme', 'eligibility_result_id',
-    'score', 'via_conjoint',
+    'score', 'via_conjoint', 'complete',
 ]
 
 # Both identities of the pair kept, for a side by side review (diagnostic_cnaf_faux_positifs.py)
@@ -166,9 +168,14 @@ def _cnaf_address(row: pd.Series) -> str:
         {column: row[column] or None for column in cnaf.ADDRESS_COLUMNS})
 
 
+def completable(report: pd.DataFrame) -> pd.Series:
+    """The 'unique' rows the connected allocataire reached: those that get the CNAF data."""
+    return (report['verdict'] == 'unique') & ~report['via_conjoint'].eq(True)
+
+
 def enrich(df_psp: pd.DataFrame, df_candidates: pd.DataFrame,
            df_cnaf_table: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """df_psp with its 'unique' CAF rows completed, and the report of every CAF row tried.
+    """df_psp with its completable CAF rows completed, and the report of every CAF row tried.
 
     df_psp is the cleaned CSV (PSP schema, eligibility_result_id included), df_candidates
     the match candidates clean wrote for the same run, df_cnaf_table export_cnaf_candidats.sql's
@@ -179,7 +186,7 @@ def enrich(df_psp: pd.DataFrame, df_candidates: pd.DataFrame,
     df_candidates = df_candidates[df_candidates['eligibility_result_id'].isin(caf_ids)]
     report = match_cnaf(df_candidates, df_cnaf_table)
 
-    found = report[report['verdict'] == 'unique'].set_index('eligibility_result_id')
+    found = report[completable(report)].set_index('eligibility_result_id')
     df = df_psp.copy()
     to_complete = df['eligibility_result_id'].isin(found.index)
     rows = found.loc[df.loc[to_complete, 'eligibility_result_id']]
@@ -222,11 +229,12 @@ def repair_rows(codes: pd.DataFrame, df_complete: pd.DataFrame,
     """The REPAIR_COLUMNS row of every minted code, and the DUPLICATE_COLUMNS of the duplicates.
 
     codes holds every code (eligibility_result_id;id_psp), df_complete and report are enrich's
-    output on the codes clean kept, report passed through without_own_code. A 'unique' code gets
-    the CNAF matricule, code organisme and address enrich wrote; any other code, among them
-    those clean left out, gets empty values: only its origine is written.
+    output on the codes clean kept, report passed through without_own_code. A completable code
+    gets the CNAF matricule, code organisme and address enrich wrote; any other code, among them
+    a 'unique' reached through the conjoint and those clean left out, gets empty values: only its
+    origine is written. Every 'unique' duplicate is listed, complete telling whether it got them.
     """
-    found = report[report['verdict'] == 'unique']
+    found = report[completable(report)]
     adresses = df_complete.set_index('eligibility_result_id')['adresse_allocataire']
     completed = pd.DataFrame({
         'eligibility_result_id': found['eligibility_result_id'],
@@ -237,7 +245,9 @@ def repair_rows(codes: pd.DataFrame, df_complete: pd.DataFrame,
     rows = codes.merge(completed, on='eligibility_result_id', how='left', validate='one_to_one')
     rows = rows[REPAIR_COLUMNS].fillna('')
 
-    duplicates = found[found['deja_en_base']].reindex(columns=DUPLICATE_COLUMNS)
+    unique = report.assign(complete=completable(report))
+    unique = unique[unique['verdict'] == 'unique']
+    duplicates = unique[unique['deja_en_base'].eq(True)].reindex(columns=DUPLICATE_COLUMNS)
     return rows, duplicates
 
 
@@ -246,11 +256,11 @@ def summarize(report: pd.DataFrame) -> dict:
     unique = report[report['verdict'] == 'unique']
     return {
         'candidats_caf': len(report),
-        'completes': len(unique),
+        'completes': int(completable(report).sum()),
         'ambigus': int((report['verdict'] == 'ambigu').sum()),
         'aucun': int((report['verdict'] == 'aucun').sum()),
         'enfant_seul_allocataire_different': int(
             ((report['verdict'] == 'aucun') & (report['enfant_seul_matricules'] > 0)).sum()),
-        'completes_via_conjoint': int(unique['via_conjoint'].eq(True).sum()),
+        'non_completes_via_conjoint': int(unique['via_conjoint'].eq(True).sum()),
         'codes_redonnes': len(existing_codes(report)),
     }

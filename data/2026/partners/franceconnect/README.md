@@ -449,17 +449,20 @@ Voir [lamp01/README.md](../../../../lamp01/README.md#les-fichiers-cnaf-bruts).
     genre contradictoires écartent la paire.
   - Il essaie les deux noms de l'enfant et ceux de l'allocataire, puis le conjoint qu'a déclaré
     la CAF.
-- **Seul un verdict `unique`** complète la ligne. Le JSON `allocataire` reçoit `matricule` (sur
-  7 chiffres) et `code_organisme`. L'adresse CNAF, code INSEE compris, remplace l'adresse QF
+- **Seul un verdict `unique` trouvé par l'allocataire connecté** complète la ligne. Le JSON
+  `allocataire` reçoit `matricule` (sur 7 chiffres) et `code_organisme`. L'adresse CNAF, code INSEE compris, remplace l'adresse QF
   dans `adresse_allocataire`. Le nom et le
   prénom restent ceux de FranceConnect, car `match_beneficiaires.sql` en a besoin pour
   retrouver ces codes.
+- **Un `unique` trouvé par le seul conjoint** n'est pas complété. Le matricule est alors celui de
+  l'autre parent, alors que les fichiers envoyés à la CAF portent le nom et le prénom du
+  connecté : ils ne correspondraient pas.
 - **`ambigu` et `aucun`** partent comme avant.
 
 Le journal compte :
 - les candidats CAF, les complétés, les ambigus et les `aucun` ;
 - les enfants retrouvés dont l'allocataire ne correspond pas ;
-- les complétés par le conjoint ;
+- les `unique` laissés sans matricule car trouvés par le conjoint (`non_completes_via_conjoint`) ;
 - `codes_redonnes` : l'enfant a déjà un code CAF sous ce matricule, que
   `match_beneficiaires.sql` n'a pas retrouvé. Il ne reçoit pas de second code : son plus ancien
   code existant (`id_psp_en_base` du rapport, le plus ancien d'abord) part dans
@@ -694,8 +697,9 @@ Les codes fabriqués avant le marqueur `origine` n'en portent pas. Ceux d'avant 
 CNAF sont partis sans matricule ni `code_organisme`. La réparation fait trois choses :
 - elle marque chaque code **fabriqué** (`psp.code_writeback`) avec `origine: "FC"` ;
 - elle cherche chaque code CAF dans les fichiers CNAF avec le matching de la cron ;
-- pour un verdict `unique`, elle ajoute le matricule et la caisse, et remplace l'adresse par
-  l'adresse CNAF.
+- pour un verdict `unique` trouvé par l'allocataire connecté, elle ajoute le matricule et la
+  caisse, et remplace l'adresse par l'adresse CNAF. Un `unique` trouvé par le seul conjoint n'est
+  pas complété, comme dans la cron.
 
 Un code retrouvé (`psp.code_match_base`) n'est pas touché : il appartient à une ligne de fichier.
 
@@ -747,17 +751,21 @@ Règles d'écriture :
 Chaque script affiche sept comptes :
 - `lignes_csv = codes_trouves + id_psp_introuvables` ;
 - parmi les codes trouvés, `origines_posees` et `matricules_poses` ;
-- `deja_renseignes` : codes `unique` qui avaient déjà un matricule ;
-- `autre_caisse` : codes `unique` dont l'organisme en base n'est pas CAF. Ils sont laissés sans
+- `deja_renseignes` : codes dont le CSV porte un matricule, mais qui en avaient déjà un ;
+- `autre_caisse` : codes dont le CSV porte un matricule, mais dont l'organisme en base n'est pas
+  CAF. Ils sont laissés sans
   matricule, comme le veut la règle « même caisse ».
 
 **Doublons.** Un code `unique` dont l'enfant détient déjà un autre code CAF sous ce matricule
-est complété quand même et listé dans `doublons_cnaf.csv` : `id_psp`, les autres codes
-(`id_psp_en_base`, le plus ancien d'abord) et le matricule. Rien n'est révoqué. Le code réparé
+suit la même règle que les autres : complété s'il a été trouvé par l'allocataire connecté, laissé
+sans matricule s'il l'a été par le conjoint. Tous sont listés dans `doublons_cnaf.csv` : `id_psp`,
+les autres codes (`id_psp_en_base`, le plus ancien d'abord), le matricule, `score`,
+`via_conjoint` et `complete` (le code a-t-il reçu le matricule). Rien n'est révoqué. Le code réparé
 n'est jamais compté comme son propre doublon, même au second passage.
 
 Limites :
-- `ambigu` et `aucun` restent sans matricule, avec la seule origine ;
+- `ambigu`, `aucun` et les `unique` trouvés par le conjoint restent sans matricule, avec la
+  seule origine ;
 - un code dont `clean` écarte la ligne (doublon d'identité, ligne incomplète) reçoit l'origine,
   mais pas de matricule ;
 - l'application LCA doit tolérer la clé `origine` dans `allocataire`, à confirmer avec son équipe.

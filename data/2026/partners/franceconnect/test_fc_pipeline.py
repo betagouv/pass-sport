@@ -567,7 +567,7 @@ def _code_fabrique(eligibility_result_id, code, prenom, date_naissance, **overri
         **overrides) | {'pass_sport_code': code}
 
 
-def test_reparation_complete_le_code_unique_et_garde_une_ligne_par_code(tmp_path):
+def test_reparation_complete_le_code_unique_et_garde_une_ligne_par_code(tmp_path, capsys):
     lignes = [
         _code_fabrique('r-unique', '26-UNIQ-UEAA', 'Quessa', '2015-06-01'),
         _code_fabrique('r-aucun', '26-AUCU-NBBB', 'Ilvane', '2016-07-02'),
@@ -603,5 +603,6 @@ def test_reparation_complete_le_code_unique_et_garde_une_ligne_par_code(tmp_path
         assert codes_fc.loc[code].tolist() == ['', '', '']
 
     doublons = pd.read_csv(dossier / 'doublons_cnaf.csv', sep=';', dtype=str, keep_default_na=False)
-    assert doublons[['id_psp', 'id_psp_en_base']].to_dict('records') == [
-        {'id_psp': '26-UNIQ-UEAA', 'id_psp_en_base': '26-ANCI-ENEE'}]
+    assert doublons[['id_psp', 'id_psp_en_base', 'complete']].to_dict('records') == [
+        {'id_psp': '26-UNIQ-UEAA', 'id_psp_en_base': '26-ANCI-ENEE', 'complete': 'True'}]
+    assert 'doublons_completes : 1' in capsys.readouterr().out

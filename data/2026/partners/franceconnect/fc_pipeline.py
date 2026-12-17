@@ -465,9 +465,9 @@ def matricules_cnaf_build(codes_filepath, cleaned_filepath, match_filepath,
     """The row reparation_codes_fc_*.sql writes for each code, after the CNAF matching.
 
     Runs enrich, the cron's CNAF complement, on the CAF codes matricules_cnaf_prepare kept.
-    Every code gets a row, for its origine; only a 'unique' one carries the CNAF matricule,
-    code organisme and address. A 'unique' child already holding another CAF code under that
-    matricule is completed all the same, and listed.
+    Every code gets a row, for its origine; only a 'unique' one the connected allocataire
+    reached carries the CNAF matricule, code organisme and address. A 'unique' child already
+    holding another CAF code under that matricule follows the same rule, and is listed.
     """
     fabriques = _read_semicolon_csv(codes_filepath)
     cleaned = pd.read_csv(cleaned_filepath, sep=';', encoding='utf-8', dtype=str,
@@ -490,6 +490,7 @@ def matricules_cnaf_build(codes_filepath, cleaned_filepath, match_filepath,
         'codes': len(fabriques),
         **resume,
         'doublons': len(doublons),
+        'doublons_completes': int(doublons['complete'].sum()),
         'lignes_cnaf_lues': len(cnaf_candidats),
         'sortie': str(output_filepath),
         'doublons_sortie': str(duplicates_filepath),
