@@ -294,16 +294,15 @@ def test_un_champ_vide_du_csv_vaut_un_champ_absent():
     assert pd.isna(df.loc[0, 'allocataire-courriel'])
 
 
-def test_l_allocataire_n_a_aucune_adresse():
-    df = pd.DataFrame([enfant_row()])
+def test_sans_reponse_qf_l_allocataire_n_a_aucune_adresse():
+    df = pd.DataFrame([enfant_row(), enfant_row(qf_adresse=None), enfant_row(qf_adresse='')])
     df, _ = lib.resolve_enfant_genre(df)
     df = lib.build_psp_columns(df)
 
-    # Cette source ne porte plus aucune adresse : le parcours FranceConnect ne demande plus la
-    # commune de résidence depuis que LCA en est débranché. Ces colonnes existent pour le
-    # sérialiseur JSON, qui les écartera parce qu'elles sont nulles.
-    for field in ('code_insee', 'voie', 'code_postal', 'commune', 'cplt_adresse'):
-        assert pd.isna(df.loc[0, f'adresse_allocataire-{field}'])
+    # FranceConnect ne donne aucune adresse : seule la réponse quotient_familial en porte une.
+    # Ces colonnes existent pour le sérialiseur JSON, qui les écartera parce qu'elles sont nulles.
+    for column in lib.ADRESSE_COLUMNS:
+        assert df[column].isna().all()
     # Aucun matricule hors route boursier : la réponse quotient_familial ne porte pas de
     # numéro d'allocataire, il n'y a donc rien de vrai à mettre là.
     assert pd.isna(df.loc[0, 'allocataire-matricule'])
@@ -331,18 +330,86 @@ def test_build_psp_columns_ne_mute_pas_son_entree():
     pd.testing.assert_frame_equal(df, avant)
 
 
+# --- qf_adresse_columns -------------------------------------------------------------
+
+ADRESSE_QF = {
+    'destinataire': 'MADAME VORLINE TASMIRAK',
+    'complement_information': 'APPARTEMENT 12',
+    'complement_information_geographique': 'RESIDENCE DES BRALUNES',
+    'numero_libelle_voie': '7 RUE DES QUENTAVES',
+    'lieu_dit': 'LE PLAMOUR',
+    'code_postal_ville': '14400 PLOVENTIN',
+    'pays': 'FRANCE',
+}
+
+
+def test_l_adresse_qf_remplit_la_charpente_d_adresse():
+    assert lib.qf_adresse_columns(json.dumps(ADRESSE_QF)) == {
+        'adresse_allocataire-voie': '7 RUE DES QUENTAVES',
+        'adresse_allocataire-code_postal': '14400',
+        'adresse_allocataire-commune': 'PLOVENTIN',
+        'adresse_allocataire-code_insee': None,
+        'adresse_allocataire-cplt_adresse': 'APPARTEMENT 12 RESIDENCE DES BRALUNES LE PLAMOUR',
+        'adresse_allocataire-nom_adresse_postale': 'MADAME VORLINE TASMIRAK',
+    }
+
+
+def test_l_adresse_qf_est_aussi_lue_en_objet():
+    assert lib.qf_adresse_columns(ADRESSE_QF) == lib.qf_adresse_columns(json.dumps(ADRESSE_QF))
+
+
+def test_une_ville_sans_code_postal_reste_entiere_dans_la_commune():
+    colonnes = lib.qf_adresse_columns({'code_postal_ville': 'SAINT-DRAVEL CEDEX'})
+    assert colonnes['adresse_allocataire-code_postal'] is None
+    assert colonnes['adresse_allocataire-commune'] == 'SAINT-DRAVEL CEDEX'
+
+
+def test_les_champs_vides_ou_absents_de_l_adresse_qf_sont_nuls():
+    colonnes = lib.qf_adresse_columns({'numero_libelle_voie': '  ', 'complement_information': '',
+                                       'lieu_dit': None, 'code_postal_ville': '97100 BASTERVE'})
+    assert colonnes == {
+        'adresse_allocataire-voie': None,
+        'adresse_allocataire-code_postal': '97100',
+        'adresse_allocataire-commune': 'BASTERVE',
+        'adresse_allocataire-code_insee': None,
+        'adresse_allocataire-cplt_adresse': None,
+        'adresse_allocataire-nom_adresse_postale': None,
+    }
+
+
+def test_une_adresse_qf_absente_ou_illisible_ne_donne_rien():
+    for valeur in (None, np.nan, '', 'null', '{pas du json', '[]'):
+        assert all(v is None for v in lib.qf_adresse_columns(valeur).values())
+
+
+def test_le_json_d_adresse_porte_l_adresse_du_foyer():
+    import partners_lib as partners
+
+    df = pd.DataFrame([enfant_row(qf_adresse=json.dumps(ADRESSE_QF)), enfant_row()])
+    df, _ = lib.resolve_enfant_genre(df)
+    df = lib.build_psp_columns(df)
+    df = partners.add_adresse_allocataire_json_column(df, extra_fields=lib.ADRESSE_EXTRA_FIELDS)
+
+    assert json.loads(df.loc[0, 'adresse_allocataire']) == {
+        'voie': '7 RUE DES QUENTAVES', 'code_postal': '14400', 'commune': 'PLOVENTIN',
+        'cplt_adresse': 'APPARTEMENT 12 RESIDENCE DES BRALUNES LE PLAMOUR',
+        'nom_adresse_postale': 'MADAME VORLINE TASMIRAK',
+    }
+    assert df.loc[1, 'adresse_allocataire'] == '{}'
+
+
 # --- drop_intermediate_columns ----------------------------------------------------
 
 def test_il_ne_reste_que_le_schema_psp_et_la_cle_du_write_back():
     import partners_lib as partners
 
-    df = pd.DataFrame([enfant_row()])
+    df = pd.DataFrame([enfant_row(qf_adresse=json.dumps(ADRESSE_QF))])
     df, _ = lib.resolve_enfant_genre(df)
     df = lib.build_psp_columns(df)
     df, _ = lib.resolve_situation(df)
     df = lib.resolve_organisme(df)
     df = partners.add_allocataire_json_column(df)
-    df = partners.add_adresse_allocataire_json_column(df)
+    df = partners.add_adresse_allocataire_json_column(df, extra_fields=lib.ADRESSE_EXTRA_FIELDS)
     df = lib.drop_intermediate_columns(df)
     # Les colonnes `match-*` survivent volontairement à drop_intermediate_columns — les
     # candidats au rapprochement sont tirés du DataFrame final — et c'est fc_pipeline.clean
@@ -373,7 +440,7 @@ def test_les_colonnes_json_portent_ce_que_franceconnect_donne_et_rien_de_plus():
     # Ni code_organisme, ni téléphone, ni matricule : FranceConnect n'en fournit aucun — la
     # réponse quotient_familial ne porte aucun numéro d'allocataire — et le sérialiseur écarte
     # les valeurs nulles plutôt que de les porter vides. Seule la route boursier a un
-    # matricule, l'INE (voir build_psp_columns).
+    # matricule, l'INE (voir build_psp_columns). Pas d'adresse sans réponse quotient_familial.
     assert adresse == {}
 
 

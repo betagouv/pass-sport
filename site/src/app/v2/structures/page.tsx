@@ -14,6 +14,7 @@ import { FAQ_PAGE_QUERY_PARAMS } from '@/app/constants/search-query-params';
 import { DISPLAY_TYPE } from '@/app/constants/display-type';
 import { DownloadLink } from '@/app/components/download-link/DownloadLink';
 import { AccordionsKitCommunication } from '@/app/v2/structures/components/AccordionsKitCommunication';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -22,6 +23,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function Page() {
+  const closed = isPasSportClosed();
+  const codesDeadline = closed ? '31 janvier 2027' : '31 décembre 2026';
+
   return (
     <main className={styles['container']} tabIndex={-1} id={SKIP_LINKS_ID.mainContent} role="main">
       <PageTitle title="Structures sportives" />
@@ -66,7 +70,22 @@ export default function Page() {
             ]}
             knowMore={{
               title: 'À savoir',
-              description: `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au 31 décembre 2026.`,
+              description: closed ? (
+                <>
+                  Vous disposez d&apos;un délai supplémentaire jusqu&apos;au {codesDeadline} pour
+                  enregistrer les codes pass Sport sur{' '}
+                  <Link
+                    href="https://associations.gouv.fr/le-compte-asso"
+                    target="_blank"
+                    title="Le Compte Asso - nouvelle fenêtre"
+                  >
+                    Le Compte Asso
+                  </Link>
+                  .
+                </>
+              ) : (
+                `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au ${codesDeadline}.`
+              ),
             }}
           />
         </section>
@@ -219,7 +238,7 @@ export default function Page() {
           </ol>
           <p className="fr-mb-0">
             Vous pouvez saisir les codes des bénéficiaires{' '}
-            <span className="fr-text--bold">jusqu&apos;au 31 décembre 2026</span>.
+            <span className="fr-text--bold">jusqu&apos;au {codesDeadline}</span>.
           </p>
 
           <p className="fr-mb-0">
@@ -244,7 +263,7 @@ export default function Page() {
           <div className={styles['get-refunds-section__description']}>
             <h2 className="fr-h1 fr-mb-0">Modalités de remboursement du pass Sport</h2>
             <ol>
-              <li>Saisissez vos pass Sport sur Le Compte Asso jusqu&apos;au 31 décembre 2026.</li>
+              <li>Saisissez vos pass Sport sur Le Compte Asso jusqu&apos;au {codesDeadline}.</li>
               <li>Une fois les pass Sport saisis, votre dossier est instruit.</li>
               <li>
                 Après vérification et validation du dossier, le paiement vous sera versé le mois
@@ -254,14 +273,14 @@ export default function Page() {
 
             <p>
               Vous pouvez saisir les codes des bénéficiaires{' '}
-              <span className="fr-text--bold">jusqu&apos;au 31 décembre 2026</span>.
+              <span className="fr-text--bold">jusqu&apos;au {codesDeadline}</span>.
             </p>
           </div>
         </section>
 
         <section id={STRUCTURE_PAGE_ANCHORS.FAQ} className={styles['faq-section']}>
           <h2 className="fr-mb-2w">Une question ?</h2>
-          <AccordionsFaq />
+          <AccordionsFaq closed={closed} />
 
           <p className="fr-mt-4w">
             <Link

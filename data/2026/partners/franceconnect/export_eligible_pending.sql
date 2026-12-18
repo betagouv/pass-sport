@@ -91,6 +91,9 @@ COPY (
     qf.response_payload -> 'data' -> 'quotient_familial' ->> 'valeur'        as qf_valeur,
     qf.response_payload -> 'data' -> 'quotient_familial' ->> 'fournisseur'   as qf_fournisseur,
     qf.response_payload -> 'data' -> 'enfants'                               as qf_enfants,
+    -- Adresse du foyer telle que la caisse la tient : devient adresse_allocataire
+    -- (clean_fc_lib.qf_adresse_columns), sauf si le complément CNAF en trouve une.
+    qf.response_payload -> 'data' -> 'adresse'                               as qf_adresse,
     aah.response_payload   -> 'data' ->> 'est_beneficiaire'                  as aah_est_beneficiaire,
     -- Sur une ligne 'enfant', la bourse est celle de l'enfant, interrogé depuis la connexion du
     -- parent : le worker l'a tranchée dans `situation`.

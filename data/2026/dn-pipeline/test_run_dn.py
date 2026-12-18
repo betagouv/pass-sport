@@ -392,6 +392,36 @@ def test_a_run_stopped_after_lamp01_blocks_the_next_ones_until_resumed(workspace
     assert len(list((tmp_path / 'drop' / 'succes').glob('*/beneficiaires-insertion-*.csv'))) == 1
 
 
+def test_a_closed_campaign_draws_no_code_and_answers_nobody(workspace, dn):
+    tmp_path, run, psql = workspace
+    codes_before = sha1(tmp_path / 'codes.csv')
+
+    result = run(PASS_SPORT_IS_CLOSED='yes')
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert '  fermee ' in (tmp_path / 'run' / 'passages.log').read_text()
+    assert sha1(tmp_path / 'codes.csv') == codes_before
+    assert list((tmp_path / 'drop').iterdir()) == []
+    assert psql('select count(*) from public.beneficiaires') == '1'
+    assert dn.mutations == []
+
+
+def test_a_run_stopped_before_the_closure_is_still_resumed_after_it(workspace, dn):
+    tmp_path, run, _psql = workspace
+    dn.refuse.add(('dossierAccepter', 'D501'))
+    assert run().returncode != 0
+    marker = tmp_path / 'run' / 'a-reprendre'
+    dn.refuse.clear()
+
+    # Closed or not, the unfinished run is reported until someone resumes it.
+    assert run(PASS_SPORT_IS_CLOSED='yes').returncode != 0
+    resumed = run('--reprendre', marker.read_text().strip(), PASS_SPORT_IS_CLOSED='yes')
+
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    assert not marker.exists()
+    assert dn.dossiers[0]['state'] == 'accepte'
+
+
 def test_a_drop_refused_by_production_is_never_replayed(workspace, dn, injector):
     tmp_path, run, psql = workspace
     injector.mode = 'failed'

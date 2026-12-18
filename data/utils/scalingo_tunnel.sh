@@ -1,5 +1,5 @@
-# Scalingo db-tunnel helpers shared by the lamp01 cron scripts (run_fc_pipeline.sh,
-# run_dashboard.sh). Sourced, not executed.
+# Scalingo db-tunnel helpers shared by the lamp01 scripts (run_fc_pipeline.sh, run_dashboard.sh,
+# run_echantillon_cnaf_non_retrouves.sh). Sourced, not executed.
 #
 # The caller defines log and die, sets SCALINGO_APP, LOG_FILE (the tunnel's own output is
 # appended to it) and optionally SCALINGO_SSH_IDENTITY, and calls close_tunnels on exit.

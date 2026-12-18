@@ -1,0 +1,1 @@
+export const CONTACT_SUBJECT_MAX_LENGTH = 200;

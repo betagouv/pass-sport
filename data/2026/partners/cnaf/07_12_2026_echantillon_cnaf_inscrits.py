@@ -2,10 +2,12 @@
 
     07_12_2026_echantillon_cnaf_inscrits.py <cnaf-inscrits-AAAA-MM-JJTHH-MM-SS.csv>
 
-The input is the output of 25_11_2026_export_cnaf_inscrits.py. Every CODORG gets one row, the
+The input is the output of 25_11_2026_export_cnaf_inscrits.py, framed by its PASSPORT and FIN
+lines (cnaf_inscrits_lib.read_framed_csv). Every CODORG gets one row, the
 rest is shared in proportion to each caisse's size (cnaf_inscrits_lib.sample_output), with a
 fixed seed so the draw can be reproduced. The sample keeps the export's columns and its sort by
-CODORG, and is written to cnaf-echantillon-<timestamp>.csv, next to the input.
+CODORG, and is written with its column names, unframed, to cnaf-echantillon-<timestamp>.csv,
+next to the input.
 """
 
 import os
@@ -37,10 +39,7 @@ def main() -> None:
     timestamp = export_filepath.name.removeprefix('cnaf-inscrits-')
     output_filepath = export_filepath.with_name(f"cnaf-echantillon-{timestamp}")
 
-    df_export = pd.read_csv(export_filepath, sep=';', dtype=str, keep_default_na=False,
-                            encoding='utf-8')
-    assert list(df_export.columns) == inscrits.OUTPUT_COLUMNS, \
-        f"unexpected columns in {export_filepath}: {list(df_export.columns)}"
+    df_export = inscrits.read_framed_csv(export_filepath)
     caisses = set(df_export['CODORG'])
     print(f"{len(df_export)} row(s) read from {export_filepath}, {len(caisses)} caisse(s)")
 

@@ -30,6 +30,7 @@ const UNAVAILABLE = 'Ce service n’est pas disponible pour le moment.';
 
 const SECTION_TITLE =
   'Vous ou vos enfants êtes éligibles mais n’apparaissez pas dans nos résultats ?';
+const CLOSED_SECTION_TITLE = 'Votre dossier de demande de code';
 const FOLLOW_UP = 'Suivez son avancement sur Démarche Numérique.';
 
 type PollAnswer =
@@ -75,19 +76,21 @@ const DossierAnchor = ({ url, label }: { url: string; label: string }) =>
 
 // Its state may have moved on since the page read it: the title leaves it to DN's page.
 // Under the intro: the dossier's alert, then an error, then the action.
-const DnSection = ({ children }: { children: ReactNode }) => {
+const DnSection = ({ children, closed }: { children: ReactNode; closed: boolean }) => {
   const titleId = useId();
   return (
     <section className="fr-mb-6w" aria-labelledby={titleId}>
       <h2 id={titleId} className="fr-h4 fr-mb-1w">
-        {SECTION_TITLE}
+        {closed ? CLOSED_SECTION_TITLE : SECTION_TITLE}
       </h2>
-      <p className="fr-mb-2w">
-        Pour la campagne pass Sport 2026, nous avons vérifié votre éligibilité à partir des bases de
-        données que nos partenaires (CAF, MSA, CNOUS) nous ont transmises. Si cette vérification
-        vous semble incomplète ou si vous pensez être éligible malgré tout, vous pouvez constituer
-        un dossier avec vos justificatifs.
-      </p>
+      {!closed && (
+        <p className="fr-mb-2w">
+          Pour la campagne pass Sport 2026, nous avons vérifié votre éligibilité à partir des bases
+          de données que nos partenaires (CAF, MSA, CNOUS) nous ont transmises. Si cette
+          vérification vous semble incomplète ou si vous pensez être éligible malgré tout, vous
+          pouvez constituer un dossier avec vos justificatifs.
+        </p>
+      )}
 
       {children}
     </section>
@@ -96,10 +99,10 @@ const DnSection = ({ children }: { children: ReactNode }) => {
 
 const Separator = () => <hr className={fr.cx('fr-hr')} />;
 
-const KnownDossier = ({ link }: { link: DnDossierLink }) => (
+const KnownDossier = ({ link, closed }: { link: DnDossierLink; closed: boolean }) => (
   <>
     <Separator />
-    <DnSection>
+    <DnSection closed={closed}>
       <Alert
         severity="info"
         as="h3"
@@ -174,9 +177,11 @@ interface Props {
   hasDossier: boolean;
   // Its stable link, when it has one: shown at once, without asking DN again.
   link?: DnDossierLink | null;
+  // The campaign is over: only the stable link is left, no dossier can be requested.
+  closed?: boolean;
 }
 
-export default function DnDossierButton({ hasDossier, link = null }: Props) {
+export default function DnDossierButton({ hasDossier, link = null, closed = false }: Props) {
   const [state, setState] = useState<State>({ kind: 'idle' });
   const mounted = useRef(true);
 
@@ -231,7 +236,8 @@ export default function DnDossierButton({ hasDossier, link = null }: Props) {
     fail('délai dépassé', TOO_LONG);
   };
 
-  if (link) return <KnownDossier link={link} />;
+  if (link) return <KnownDossier link={link} closed={closed} />;
+  if (closed) return null;
 
   const showButton = state.kind !== 'ready' && !(state.kind === 'error' && !state.retry);
   const buttonLabel =
@@ -248,7 +254,7 @@ export default function DnDossierButton({ hasDossier, link = null }: Props) {
   return (
     <>
       <Separator />
-      <DnSection>
+      <DnSection closed={false}>
         {/* Present from the first render, so the dossier's arrival is announced. */}
         <div role="status" aria-live="polite">
           {state.kind === 'ready' && <ReadyDossier dossier={state.dossier} />}

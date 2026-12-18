@@ -336,3 +336,22 @@ describe('POST /api/eligibility-test/verdict', () => {
     });
   });
 });
+
+describe('POST /api/eligibility-test/verdict, campaign closed', () => {
+  beforeEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+  });
+
+  afterEach(() => {
+    process.env.PASS_SPORT_IS_CLOSED = 'no';
+  });
+
+  it('answers 403 without asking LCA nor enqueueing anything', async () => {
+    const response = await post(YOUNG_MSA_REQUEST);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ outcome: 'error' });
+    expect(mockedFetchEligible).not.toHaveBeenCalled();
+    expect(mockedEnqueue).not.toHaveBeenCalled();
+  });
+});

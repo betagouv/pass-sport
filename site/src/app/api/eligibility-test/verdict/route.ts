@@ -7,6 +7,7 @@ import { ALLOWANCE } from '@/app/v2/test-eligibilite/components/types/types';
 import { CAISSE } from '@/utils/eligibility-test';
 import { handleSupportCookie } from '@/utils/cookie';
 import { getClientIp } from '@/utils/client-ip';
+import { isPasSportClosed } from '@/utils/closure';
 import { lcaCandidateCodes } from '@/app/services/communes';
 import {
   LCA_SITUATION,
@@ -132,6 +133,10 @@ const matchesDeclaration = (
  * Whoever fills the form learns exactly one thing: that it was processed.
  */
 export async function POST(request: Request): Promise<Response> {
+  if (isPasSportClosed()) {
+    return Response.json({ outcome: 'error' } satisfies VerdictResponseBody, { status: 403 });
+  }
+
   const history: LcaHistoryEvent[] = [];
 
   try {

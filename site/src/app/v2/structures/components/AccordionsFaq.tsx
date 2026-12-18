@@ -5,37 +5,39 @@ import cn from 'classnames';
 import { DownloadLink } from '@/app/components/download-link/DownloadLink';
 import { CAF, CROUS, MSA } from '@/app/v2/accueil/components/acronymes/Acronymes';
 
-export function AccordionsFaq() {
+export function AccordionsFaq({ closed }: { closed: boolean }) {
   return (
     <>
-      <Accordion
-        label="Un jeune n’a pas encore reçu son code pass Sport. Que faire ?"
-        onExpandedChange={() => {}}
-      >
-        <article className={cn('fr-px-6w fr-py-2w background-contrast--grey')}>
-          <p className="fr-mb-2w">Deux cas peuvent se présenter :</p>
-          <ol>
-            <li>
-              <span className="fr-text--bold">Si vous avez déjà encaissé le règlement</span>, vous
-              pourrez rembourser 50 € à la famille sur présentation du code pass Sport.
-            </li>
+      {!closed && (
+        <Accordion
+          label="Un jeune n’a pas encore reçu son code pass Sport. Que faire ?"
+          onExpandedChange={() => {}}
+        >
+          <article className={cn('fr-px-6w fr-py-2w background-contrast--grey')}>
+            <p className="fr-mb-2w">Deux cas peuvent se présenter :</p>
+            <ol>
+              <li>
+                <span className="fr-text--bold">Si vous avez déjà encaissé le règlement</span>, vous
+                pourrez rembourser 50 € à la famille sur présentation du code pass Sport.
+              </li>
 
-            <li>
-              <span className="fr-text--bold">
-                Si vous n&apos;avez pas encore encaissé le règlement
-              </span>
-              , vous pouvez proposer ce mode de régularisation :{' '}
-              <ul>
-                <li>Paiement de l&apos;inscription avec la déduction immédiate de 50 € ;</li>
-                <li>
-                  Dépôt d&apos;un chèque de caution de 50 € qui ne sera pas encaissé et que vous
-                  restituerez dès réception du code pass Sport.
-                </li>
-              </ul>
-            </li>
-          </ol>
-        </article>
-      </Accordion>
+              <li>
+                <span className="fr-text--bold">
+                  Si vous n&apos;avez pas encore encaissé le règlement
+                </span>
+                , vous pouvez proposer ce mode de régularisation :{' '}
+                <ul>
+                  <li>Paiement de l&apos;inscription avec la déduction immédiate de 50 € ;</li>
+                  <li>
+                    Dépôt d&apos;un chèque de caution de 50 € qui ne sera pas encaissé et que vous
+                    restituerez dès réception du code pass Sport.
+                  </li>
+                </ul>
+              </li>
+            </ol>
+          </article>
+        </Accordion>
+      )}
       <Accordion
         label="Quelles structures sportives peuvent accepter le pass Sport ?"
         onExpandedChange={() => {}}

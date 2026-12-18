@@ -17,9 +17,10 @@ const contactModal = createModal({
 
 interface Props {
   isProVersion?: boolean;
+  closed: boolean;
 }
 
-const ContactSection: React.FC<Props> = ({ isProVersion }) => {
+const ContactSection: React.FC<Props> = ({ isProVersion, closed }) => {
   const searchParams = useSearchParams();
   const [, setModalIsClosed] = useState(true);
 
@@ -67,7 +68,7 @@ const ContactSection: React.FC<Props> = ({ isProVersion }) => {
         iconId="fr-icon-mail-line"
         size="large"
       >
-        <ContactForm closeFn={contactModal.close} isProVersion={!!isProVersion} />
+        <ContactForm closeFn={contactModal.close} isProVersion={!!isProVersion} closed={closed} />
       </contactModal.Component>
     </>
   );

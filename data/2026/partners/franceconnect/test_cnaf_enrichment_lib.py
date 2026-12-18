@@ -120,18 +120,23 @@ def test_allocataire_found_through_its_birth_name_only():
     assert report.loc['r1', 'verdict'] == 'unique'
 
 
-def test_child_found_through_the_conjoint_when_the_other_parent_connected():
-    father = _candidate(allocataire_nom='VORTAPIX', allocataire_nom_usage='',
-                        allocataire_prenom='ORBELIN', allocataire_date_naissance='1982-01-01',
-                        allocataire_qualite='M', conjoint_nom='KLUMEDOR',
-                        conjoint_nom_usage='VORTAPIX', conjoint_prenom='TRASPELINE',
-                        conjoint_date_naissance='1984-07-14', conjoint_qualite='Mme')
+def _father(eligibility_result_id='r1', **overrides):
+    """The father connected: the CNAF's responsable du dossier, the mother, is his conjoint."""
+    return _candidate(eligibility_result_id, allocataire_nom='VORTAPIX', allocataire_nom_usage='',
+                      allocataire_prenom='ORBELIN', allocataire_date_naissance='1982-01-01',
+                      allocataire_qualite='M', conjoint_nom='KLUMEDOR',
+                      conjoint_nom_usage='VORTAPIX', conjoint_prenom='TRASPELINE',
+                      conjoint_date_naissance='1984-07-14', conjoint_qualite='Mme', **overrides)
 
-    df, report = _enrich([_psp()], [father], [_cnaf()])
+
+def test_child_found_through_the_conjoint_is_not_completed():
+    # The matricule is the mother's: the father's nom and prénom, sent to the CAF, would not match it
+    df, report = _enrich([_psp()], [_father()], [_cnaf()])
 
     assert report.loc['r1', 'verdict'] == 'unique'
     assert report.loc['r1', 'via_conjoint']
-    assert json.loads(df.loc['r1', 'allocataire'])['matricule'] == '9990001'
+    assert df.loc['r1', 'allocataire'] == ALLOCATAIRE_FC
+    assert df.loc['r1', 'adresse_allocataire'] == '{}'
 
 
 def test_other_parent_without_conjoint_is_counted_as_child_only():
@@ -216,9 +221,17 @@ def test_summarize_counts_each_verdict():
 
     assert lib.summarize(report.reset_index()) == {
         'candidats_caf': 2, 'completes': 1, 'ambigus': 0, 'aucun': 1,
-        'enfant_seul_allocataire_different': 0, 'completes_via_conjoint': 0,
+        'enfant_seul_allocataire_different': 0, 'non_completes_via_conjoint': 0,
         'codes_redonnes': 0,
     }
+
+
+def test_summarize_does_not_count_a_conjoint_match_as_completed():
+    _, report = _enrich([_psp('r1'), _psp('r2')], [_candidate('r1'), _father('r2')], [_cnaf()])
+
+    stats = lib.summarize(report.reset_index())
+    assert stats['completes'] == 1
+    assert stats['non_completes_via_conjoint'] == 1
 
 
 def test_enrich_does_not_mutate_its_input():
@@ -253,3 +266,74 @@ def test_match_cnaf_shows_both_identities_of_the_pair_kept():
     assert report.loc['r1', ['fc_prenom', 'cnaf_prenom']].tolist() == ['QUORVANE ELI', 'QUORVANE']
     assert report.loc['r1', ['fc_allocataire_nom', 'cnaf_allocataire_nom_naissance']].tolist() == [
         'KLUMEDOR', 'KLUMEDOR']
+
+
+# --- Repair of the codes already minted -------------------------------------------
+
+CODES = pd.DataFrame({'eligibility_result_id': ['r1', 'r2', 'r3', 'r4'],
+                      'id_psp': ['PSP-R1', 'PSP-R2', 'PSP-R3', 'PSP-R4']})
+
+
+def _repair(psp_rows, candidate_rows, cnaf_rows, codes=CODES):
+    df_out, report = lib.enrich(pd.DataFrame(psp_rows), pd.DataFrame(candidate_rows),
+                                pd.DataFrame(cnaf_rows, columns=list(_cnaf())))
+    report = lib.without_own_code(report, codes)
+    rows, duplicates = lib.repair_rows(codes, df_out, report)
+    return rows.set_index('id_psp'), duplicates, report
+
+
+def test_repair_completes_a_unique_code_and_leaves_the_others_empty():
+    # r1 unique, r2 absent from the CNAF files, r3 MSA, r4 left out by clean
+    rows, duplicates, _ = _repair(
+        [_psp('r1'), _psp('r2', prenom='BRELINOX'), _psp('r3', organisme='MSA')],
+        [_candidate('r1'), _candidate('r2', beneficiaire_prenom='BRELINOX'), _candidate('r3')],
+        [_cnaf()])
+
+    assert list(rows.reset_index().columns) == lib.REPAIR_COLUMNS
+    assert rows.loc['PSP-R1', 'matricule'] == '9990001'
+    assert rows.loc['PSP-R1', 'code_organisme'] == '143'
+    assert json.loads(rows.loc['PSP-R1', 'adresse_allocataire']) == {
+        'voie': '12 RUE DES GLORANTES', 'code_postal': '14400', 'commune': 'PLOVENTIN',
+        'code_insee': '14047'}
+    for id_psp in ('PSP-R2', 'PSP-R3', 'PSP-R4'):
+        assert rows.loc[id_psp].tolist() == ['', '', '']
+    assert duplicates.empty
+
+
+def test_repair_does_not_take_a_code_for_its_own_duplicate():
+    rows, duplicates, report = _repair(
+        [_psp()], [_candidate()], [_cnaf(deja_en_base='t', id_psp_en_base='PSP-R1')])
+
+    assert rows.loc['PSP-R1', 'matricule'] == '9990001'
+    assert duplicates.empty
+    assert not report.set_index('eligibility_result_id').loc['r1', 'deja_en_base']
+
+
+def test_repair_completes_and_lists_a_child_holding_another_code():
+    rows, duplicates, _ = _repair(
+        [_psp()], [_candidate()],
+        [_cnaf(deja_en_base='t', id_psp_en_base='PSP-ANCIEN|PSP-R1')])
+
+    assert rows.loc['PSP-R1', 'matricule'] == '9990001'
+    assert list(duplicates.columns) == lib.DUPLICATE_COLUMNS
+    assert duplicates[['id_psp', 'id_psp_en_base', 'matricule', 'complete']].to_dict('records') == [
+        {'id_psp': 'PSP-R1', 'id_psp_en_base': 'PSP-ANCIEN', 'matricule': '9990001',
+         'complete': True}]
+
+
+def test_repair_leaves_a_conjoint_match_empty_and_lists_its_duplicate():
+    # r1 reached through the conjoint and already holding a code, r2 through the connected mother
+    rows, duplicates, _ = _repair(
+        [_psp('r1'), _psp('r2')], [_father('r1'), _candidate('r2')],
+        [_cnaf(deja_en_base='t', id_psp_en_base='PSP-ANCIEN')])
+
+    assert rows.loc['PSP-R1'].tolist() == ['', '', '']
+    assert rows.loc['PSP-R2', 'matricule'] == '9990001'
+    assert duplicates.set_index('id_psp')['complete'].to_dict() == {
+        'PSP-R1': False, 'PSP-R2': True}
+
+
+def test_repair_leaves_an_ambiguous_code_empty():
+    rows, _, _ = _repair([_psp()], [_candidate()], [_cnaf(), _cnaf(matricule='9990002')])
+
+    assert rows.loc['PSP-R1'].tolist() == ['', '', '']

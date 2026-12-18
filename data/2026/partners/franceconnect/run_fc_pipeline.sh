@@ -118,7 +118,7 @@ CONFIG_VARS=(
   EXISTING_CODES_PATHFILE_2026
   FC_PROD_DROP_DIR FC_ATTENTE_PROD_MIN FC_ATTENTE_PAS_S
   FC_TUNNEL_PORT FC_REDIS_TUNNEL_PORT FC_CODE_EMAILS_DRY_RUN
-  FC_RUN_DIR FC_LOCK_FILE FC_EXERCICE_ID
+  FC_RUN_DIR FC_LOCK_FILE FC_EXERCICE_ID PASS_SPORT_IS_CLOSED
   LAMP_DB_HOST LAMP_DB_PORT LAMP_DB_USER LAMP_DB_NAME LAMP_DB_PASSWORD
 )
 
@@ -358,7 +358,12 @@ finish() {
 # --- Production, then lamp01 -------------------------------------------------------
 
 # lamp01/inject_csv.sh, all or nothing, on the database step 3 reads whatever lamp01/.env says.
+# The CSV carries the allocataire `origine` key, which a lamp01 created before it has no column
+# for: 03-allocataire-origine.sql adds it first, idempotent, a --dry-run included, which would
+# otherwise refuse the key.
 inject_lamp01() {
+  psql "$LAMP_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+    -f "$(dirname "$LAMP_INJECT")/db-init/03-allocataire-origine.sql"
   LAMP_DB_HOST="$LAMP_DB_HOST" LAMP_DB_USER="$LAMP_DB_USER" LAMP_DB_NAME="$LAMP_DB_NAME" \
     LAMP_DB_PASSWORD="$LAMP_DB_PASSWORD" \
     "$LAMP_INJECT" --port "$LAMP_DB_PORT" "$@"
@@ -430,6 +435,18 @@ if [[ -f "$RESUME_MARKER" ]]; then
     RESUMED_DETAIL="reprise de $(basename "$pending_dir") terminée — "
     RUN_STEP="préparation"
   fi
+fi
+
+# --- Campaign closure --------------------------------------------------------------
+# After the resume: codes drawn before the closure still reach production, and their mail. The
+# demandes left in eligible_pending get none, not even one lamp01 already holds.
+
+campagne="$("$PYTHON" "$FC_DIR/fc_pipeline.py" campagne)"
+if [[ "$campagne" == "campagne : fermee" ]]; then
+  log "campagne fermée — aucun code fabriqué ni rapproché"
+  RUN_STATUS="fermee"
+  RUN_DETAIL="campagne fermée"
+  finish
 fi
 
 # --- Garde-fou : backlog de dépôt --------------------------------------------------
