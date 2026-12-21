@@ -6,6 +6,7 @@ Run from data/: source .venv/bin/activate && pytest 2026/partners/franceconnect/
 import json
 
 import pandas as pd
+import pytest
 
 import clean_fc_lib
 import cnaf_enrichment_lib as lib
@@ -211,6 +212,21 @@ def test_only_a_unique_child_gets_an_existing_code_back():
     assert report.loc['r1', 'verdict'] == 'ambigu'
     assert report.loc['r2', 'verdict'] == 'unique'
     assert lib.existing_codes(report.reset_index()).empty
+
+
+@pytest.mark.parametrize('psp, cnaf_rows', [
+    (_psp(), [_cnaf(nom='BRELINOX', prenom='ORBELIN', date_naissance='2010-09-09')]),
+    (_psp(), []),
+    (_psp(organisme='MSA'), [_cnaf()]),
+], ids=['no pair', 'no cnaf row', 'no caf row'])
+def test_no_cnaf_pair_gives_no_existing_code(psp, cnaf_rows):
+    _, report = _enrich([psp], [_candidate()], cnaf_rows)
+    report = report.reset_index()
+
+    codes = lib.existing_codes(report)
+    assert codes.empty
+    assert list(codes.columns) == lib.CONFIRMED_COLUMNS
+    assert lib.summarize(report)['codes_redonnes'] == 0
 
 
 def test_summarize_counts_each_verdict():
