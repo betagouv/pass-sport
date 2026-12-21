@@ -202,10 +202,10 @@ importers:
         version: 4.9.0(react@19.2.8)
       '@sentry/nextjs':
         specifier: ^10.76.2
-        version: 10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+        version: 10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
       '@socialgouv/matomo-next':
         specifier: 1.9.2
-        version: 1.9.2(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2))
+        version: 1.9.2(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))
       '@uidotdev/usehooks':
         specifier: ^2.4.1
         version: 2.4.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -241,7 +241,7 @@ importers:
         version: 1.5.3(leaflet@1.9.4)
       next:
         specifier: ^16.5.1
-        version: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2)
+        version: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0)
       node-cache:
         specifier: ^5.1.2
         version: 5.1.2
@@ -281,7 +281,7 @@ importers:
         version: 3.3.7(supports-color@8.1.1)
       '@playwright/experimental-ct-react':
         specifier: ^1.62.1
-        version: 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))
+        version: 1.62.1(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4))
       '@testing-library/jest-dom':
         specifier: ^7.0.1
         version: 7.0.1(@testing-library/dom@10.4.1)
@@ -340,8 +340,8 @@ importers:
         specifier: ^3.10.2
         version: 3.10.2
       sass:
-        specifier: ^1.108.2
-        version: 1.108.2
+        specifier: ^1.109.0
+        version: 1.109.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -4629,8 +4629,8 @@ packages:
   safer-buffer@2.1.2:
     resolution: {integrity: sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==}
 
-  sass@1.108.2:
-    resolution: {integrity: sha512-kugK8djotnG9HQRPTOf36asKYlxg8rWWsNLYHOgWDIVOiZQqlRfKBgF4XXM6kfw146kIDMvm57B4GIkvDSyTzA==}
+  sass@1.109.0:
+    resolution: {integrity: sha512-tjCm9Z8mutJQqosjpjrupwdUNo47XyH7l4oqvURS/Gyz1WlBeEV+Jo0ZOyhlIZrmFi+2Zz196Sa/bkX8l1lPRw==}
     engines: {node: '>=20.19.0'}
     hasBin: true
 
@@ -6276,11 +6276,11 @@ snapshots:
 
   '@pkgr/core@0.3.6': {}
 
-  '@playwright/experimental-ct-core@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)':
+  '@playwright/experimental-ct-core@1.62.1(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)':
     dependencies:
       playwright: 1.62.1
       playwright-core: 1.62.1
-      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
+      vite: 8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitejs/devtools'
@@ -6295,10 +6295,10 @@ snapshots:
       - tsx
       - yaml
 
-  '@playwright/experimental-ct-react@1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))':
+  '@playwright/experimental-ct-react@1.62.1(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)(vite@8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4))':
     dependencies:
-      '@playwright/experimental-ct-core': 1.62.1(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
-      '@vitejs/plugin-react': 6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))
+      '@playwright/experimental-ct-core': 1.62.1(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)
+      '@vitejs/plugin-react': 6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4))
     transitivePeerDependencies:
       - '@rolldown/plugin-babel'
       - '@types/node'
@@ -6660,7 +6660,7 @@ snapshots:
     dependencies:
       '@sentry/core': 10.76.2
 
-  '@sentry/nextjs@10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
+  '@sentry/nextjs@10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@rollup/plugin-commonjs': 28.0.1(rollup@4.63.1)
@@ -6674,7 +6674,7 @@ snapshots:
       '@sentry/server-utils': 10.76.2
       '@sentry/vercel-edge': 10.76.2
       '@sentry/webpack-plugin': 5.4.1(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
-      next: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2)
+      next: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0)
       rollup: 4.63.1
       stacktrace-parser: 0.1.11
     transitivePeerDependencies:
@@ -6770,9 +6770,9 @@ snapshots:
     dependencies:
       '@sinonjs/commons': 3.0.1
 
-  '@socialgouv/matomo-next@1.9.2(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2))':
+  '@socialgouv/matomo-next@1.9.2(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))':
     dependencies:
-      next: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2)
+      next: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0)
 
   '@socket.io/component-emitter@3.1.2': {}
 
@@ -7107,10 +7107,10 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.12.2':
     optional: true
 
-  '@vitejs/plugin-react@6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4))':
+  '@vitejs/plugin-react@6.1.1(vite@8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4)
+      vite: 8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4)
 
   '@webassemblyjs/ast@1.14.1':
     dependencies:
@@ -9573,7 +9573,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2):
+  next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0):
     dependencies:
       '@next/env': 16.5.1
       '@next/safe-image-optimization': 0.0.5
@@ -9594,7 +9594,7 @@ snapshots:
       '@next/swc-win32-arm64-msvc': 16.5.1
       '@next/swc-win32-x64-msvc': 16.5.1
       '@opentelemetry/api': 1.9.1
-      sass: 1.108.2
+      sass: 1.109.0
       sharp: 0.35.6(@types/node@26.6.11)
     transitivePeerDependencies:
       - '@babel/core'
@@ -10171,7 +10171,7 @@ snapshots:
 
   safer-buffer@2.1.2: {}
 
-  sass@1.108.2:
+  sass@1.109.0:
     dependencies:
       chokidar: 5.0.0
       immutable: 5.1.9
@@ -10723,7 +10723,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@8.3.8(@types/node@26.6.11)(sass@1.108.2)(terser@5.51.4):
+  vite@8.3.8(@types/node@26.6.11)(sass@1.109.0)(terser@5.51.4):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -10733,7 +10733,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.11
       fsevents: 2.3.3
-      sass: 1.108.2
+      sass: 1.109.0
       terser: 5.51.4
 
   w3c-xmlserializer@5.0.0:
