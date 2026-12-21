@@ -202,9 +202,11 @@ def enrich(df_psp: pd.DataFrame, df_candidates: pd.DataFrame,
 def existing_codes(report: pd.DataFrame) -> pd.DataFrame:
     """The 'unique' rows whose child already holds a code under the CNAF matricule, with the
     oldest of its codes (id_psp_en_base is ordered by created_at)."""
-    found = report[(report['verdict'] == 'unique') & report['id_psp_en_base'].fillna('').ne('')]
-    return pd.DataFrame({'eligibility_result_id': found['eligibility_result_id'],
-                         'id_psp': found['id_psp_en_base'].str.split('|').str[0]},
+    # astype: without any CNAF pair the column is all NaN, float64, which .str refuses
+    en_base = report['id_psp_en_base'].fillna('').astype(str)
+    found = (report['verdict'] == 'unique') & en_base.ne('')
+    return pd.DataFrame({'eligibility_result_id': report.loc[found, 'eligibility_result_id'],
+                         'id_psp': en_base[found].str.split('|').str[0]},
                         columns=CONFIRMED_COLUMNS)
 
 

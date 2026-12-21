@@ -44,6 +44,11 @@ export async function GET(request: Request): Promise<Response> {
   cookieStore.delete(FC_STATE_COOKIE);
   cookieStore.delete(FC_NONCE_COOKIE);
 
+  // A login started just before the closure: no identity is fetched, no session opened.
+  if (isPasSportClosed()) {
+    return redirectToPage();
+  }
+
   // Criterion 12: the state is echoed on the error return too, so check it before
   // trusting anything else on the query string — including the error itself.
   if (!state || !expectedState || state !== expectedState) {
@@ -96,12 +101,6 @@ export async function GET(request: Request): Promise<Response> {
       recipientFirstname: pivot.given_name,
       recipientBirthDate: pivot.birthdate,
     });
-
-    // Not only useless once closed: application_results_by_sub shows the latest batch only, so a
-    // new check would hide the codes already obtained.
-    if (isPasSportClosed()) {
-      return redirectToPage({ status: 'ok' });
-    }
 
     // The journey asks the usager nothing, so the eligibility job starts here. Its own
     // try/catch: the login itself succeeded, and the session is already stored, so a Redis

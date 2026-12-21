@@ -284,13 +284,13 @@ describe('campagne fermée', () => {
     expect(mockedEnqueue).not.toHaveBeenCalled();
   });
 
-  it('GET rend toujours le dossier existant', async () => {
+  it('GET ne rend plus le dossier existant', async () => {
     authenticate();
     mockedFindDnDossierForSub.mockResolvedValue(DOSSIER);
 
     const response = await GET();
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ready', dossier: DOSSIER });
+    expect(response.status).toBe(403);
+    expect(mockedFindDnDossierForSub).not.toHaveBeenCalled();
   });
 });

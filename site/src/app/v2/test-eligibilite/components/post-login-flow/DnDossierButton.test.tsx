@@ -260,20 +260,3 @@ describe('DnDossierButton', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
-
-describe('DnDossierButton, campaign closed', () => {
-  it('only links the dossier already submitted, without inviting to file one', () => {
-    const url = 'https://demarche.numerique.gouv.fr/dossiers/9001';
-    render(<DnDossierButton hasDossier link={{ number: 9001, url }} closed />);
-
-    const section = screen.getByRole('region', { name: 'Votre dossier de demande de code' });
-    expect(within(section).getByRole('link')).toHaveAttribute('href', url);
-    expect(section).not.toHaveTextContent('vous pouvez constituer un dossier');
-  });
-
-  it('offers nothing without a stable link', () => {
-    const { container } = render(<DnDossierButton hasDossier closed />);
-
-    expect(container).toBeEmptyDOMElement();
-  });
-});

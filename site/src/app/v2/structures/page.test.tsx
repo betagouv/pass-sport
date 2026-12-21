@@ -22,8 +22,9 @@ describe('Structures sportives', () => {
 
     const { container } = render(<Page />);
 
-    // À savoir, the codes section, then twice in the refund section.
-    expect(container.textContent?.match(/jusqu'au 31 janvier 2027/g)).toHaveLength(4);
+    // The codes section, then twice in the refund section.
+    expect(container.textContent?.match(/jusqu'au 31 janvier 2027/g)).toHaveLength(3);
+    expect(screen.queryByText('À savoir')).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("jusqu'au 31 décembre 2026");
     expect(screen.queryByRole('button', { name: CODE_NOT_RECEIVED })).not.toBeInTheDocument();
   });

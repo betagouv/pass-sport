@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { fetchUserInfo } from '@/app/services/france-connect';
+import { exchangeCodeForTokens, fetchUserInfo } from '@/app/services/france-connect';
 import { storePocResult } from '@/app/api/france-connect/session';
 import { enqueueCodesJob } from '@/app/services/queue';
 import { GET } from '@/app/api/france-connect/callback/route';
@@ -78,15 +78,14 @@ describe('GET /api/france-connect/callback', () => {
     expect(enqueueCodesJob).toHaveBeenCalledTimes(1);
   });
 
-  it('still logs the usager in once closed, without starting any job', async () => {
+  it('logs nobody in once closed, nor asks FranceConnect for an identity', async () => {
     process.env.PASS_SPORT_IS_CLOSED = 'yes';
 
     const response = await login();
 
-    expect(response.headers.get('location')).toBe(
-      'https://pass-sport.test/v2/test-eligibilite?status=ok',
-    );
-    expect(storePocResult).toHaveBeenCalledTimes(1);
+    expect(response.headers.get('location')).toBe('https://pass-sport.test/v2/test-eligibilite');
+    expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+    expect(storePocResult).not.toHaveBeenCalled();
     expect(enqueueCodesJob).not.toHaveBeenCalled();
   });
 });

@@ -11,9 +11,10 @@ import {
   transientCookieOptions,
 } from '@/app/api/france-connect/shared';
 import { PARCOURS_FC_ENABLED } from '@/app/constants/env';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function GET(request: Request): Promise<Response> {
-  if (!PARCOURS_FC_ENABLED) {
+  if (!PARCOURS_FC_ENABLED || isPasSportClosed()) {
     return NextResponse.redirect(new URL(FC_INTERNAL_PAGE_PATH, request.url));
   }
 

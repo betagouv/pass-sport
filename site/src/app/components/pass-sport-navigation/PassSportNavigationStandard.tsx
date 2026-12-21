@@ -2,6 +2,7 @@
 
 import { FOOTER_BRAND_TOP } from '@/app/constants/footer-brand-top';
 import Header, { type HeaderProps } from '@codegouvfr/react-dsfr/Header';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { navigationItemStandard, NavigationItem } from './navigation';
 import styles from './styles.module.scss';
@@ -45,22 +46,23 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
   // Only reachable while a POC session is live, so the entry only makes sense in the
   // navigation bar for a connected user — unlike the rest of navigationItemStandard,
   // which is the same for everyone.
-  const navigationItems: NavigationItem[] = pocUserName
-    ? [
-        ...navigationItemStandard,
-        {
-          link: '/v2/test-eligibilite?status=ok',
-          text: 'Ma demande',
-        },
-      ]
-    : navigationItemStandard;
+  const navigationItems: NavigationItem[] =
+    pocUserName && !closed
+      ? [
+          ...navigationItemStandard,
+          {
+            link: '/v2/test-eligibilite?status=ok',
+            text: 'Ma demande',
+          },
+        ]
+      : navigationItemStandard;
 
   const requestAccess: HeaderProps.QuickAccessItem = {
     iconId: 'fr-icon-article-fill',
     linkProps: {
       href: '/v2/test-eligibilite',
     },
-    text: closed ? 'Retrouver mon code' : 'Accéder à ma demande',
+    text: 'Accéder à ma demande',
   };
 
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -120,7 +122,6 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
                     )}
                   </span>
                 </p>,
-                ...(closed ? [requestAccess] : []),
                 {
                   iconId: 'fr-icon-logout-box-r-line',
                   text: 'Se déconnecter',
@@ -131,7 +132,7 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
                   },
                 },
               ]
-            : closed || (CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest)
+            : !closed && CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest
               ? [requestAccess]
               : []
         }
@@ -149,7 +150,21 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
       {closed ? (
         <Notice
           severity="info"
-          title="La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026."
+          title={
+            <>
+              La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026. Néanmoins, les
+              structures sportives peuvent enregistrer les codes pass Sport sur{' '}
+              <Link
+                href="https://associations.gouv.fr/le-compte-asso"
+                target="_blank"
+                rel="noopener external"
+                title="le Compte Asso - nouvelle fenêtre"
+              >
+                le Compte Asso
+              </Link>{' '}
+              jusqu&apos;au 31 janvier 2027.
+            </>
+          }
         />
       ) : (
         <Notice

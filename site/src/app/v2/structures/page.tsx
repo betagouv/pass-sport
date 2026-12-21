@@ -68,25 +68,14 @@ export default function Page() {
                 },
               },
             ]}
-            knowMore={{
-              title: 'À savoir',
-              description: closed ? (
-                <>
-                  Vous disposez d&apos;un délai supplémentaire jusqu&apos;au {codesDeadline} pour
-                  enregistrer les codes pass Sport sur{' '}
-                  <Link
-                    href="https://associations.gouv.fr/le-compte-asso"
-                    target="_blank"
-                    title="Le Compte Asso - nouvelle fenêtre"
-                  >
-                    Le Compte Asso
-                  </Link>
-                  .
-                </>
-              ) : (
-                `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au ${codesDeadline}.`
-              ),
-            }}
+            knowMore={
+              closed
+                ? undefined
+                : {
+                    title: 'À savoir',
+                    description: `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au ${codesDeadline}.`,
+                  }
+            }
           />
         </section>
 
