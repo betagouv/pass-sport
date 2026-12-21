@@ -47,6 +47,8 @@ logs/
 2026/dn-pipeline/run/
 # Same for run_spm.sh: the CPS file, its codes and the mail journal.
 2026/partners/spm/run/
+# Same for run_cnous_december_2026.sh, the executed Link Mobility notebook included.
+2026/partners/cnous/2026-12-21-cnous/run/
 
 # One directory per run_dashboard.sh run: logs only.
 2026/dashboard/run/

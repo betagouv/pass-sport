@@ -34,6 +34,23 @@ through the same runner, its files given as arguments (`./run_cnous_boursiers.sh
 the boursiers an earlier run injected are in the fresh lamp01 export, and set aside on the same
 criteria.
 
+The CNOUS export of 2026-12-21 is another format — 38 named columns, ISO-8859-1 — and goes through
+[run_cnous_december_2026.sh](partners/cnous/2026-12-21-cnous/run_cnous_december_2026.sh) (⑦), a
+one-shot run (stop the FranceConnect and Grist/DN crons first):
+
+```bash
+/srv/pass-sport/data/2026/partners/cnous/2026-12-21-cnous/run_cnous_december_2026.sh --dry-run
+```
+
+It reads `/srv/pass-sport/data/2026/partners/cnous/2026_12_21_export.csv`, or the absolute path given
+as argument. [cnous_pipeline_december_2026.py](partners/cnous/2026-12-21-cnous/cnous_pipeline_december_2026.py)
+brings the export to the 19 columns of ④ and cleans it the same way. No row is dropped on its bourse
+status nor its radiation, the run log only counts them; a boursier without an email is dropped. Who
+already holds a code is set aside by `match_beneficiaires.sql`, then on INE, courriel or identity
+(`deja-en-base.csv`); who the SQL reaches without a single answer gets no code either
+(`a-verifier.csv`). Once production then lamp01 hold the codes, the runner executes ⑨ and leaves
+`link-mobility.csv`, the file to hand over to Link Mobility, in its run directory.
+
 The CPS de Saint-Pierre-et-Miquelon file of 2026-11-17 goes through
 [partners/spm/run_spm.sh](partners/spm/run_spm.sh), a one-shot run of the same shape (stop the
 FranceConnect and Grist/DN crons first). Its rows are filed as MSA under code organisme 459. The
@@ -107,7 +124,7 @@ flowchart TB
     CNAF_RAW_10_06[("CNAF_PATHFILE_10_06_2026\nCSV / ASCII / sep=;\nARS/AEEH only, no AAH")]:::rawFile
     MSA_RAW[("MSA_PATHFILE_2026\nCSV / utf-8-sig / sep=;")]:::rawFile
     CNOUS_RAW[("CNOUS_PATHFILE_2026\nCSV / UTF-8 / sep=;")]:::rawFile
-    FSS_RAW[("FSS_PATHFILE_2026\nCSV / UTF-8 / sep=;")]:::rawFile
+    CNOUS_DEC_RAW[("cnous/2026_12_21_export.csv\nCSV / ISO-8859-1 / sep=; / 38 columns")]:::rawFile
 
     subgraph CNAF_NB1["①a cnaf/clean_cnaf_1_before_qf_batch.ipynb"]
         c1["Load CSV · drop last row\nstrip whitespace\nextract postal + commune from ADRLIG5"]
@@ -252,16 +269,18 @@ flowchart TB
     cn4 --> DB_CNOUS[("DB_CNOUS_EXPORT_2026\nCSV + id_psp")]:::finalFile
     cn4 -.->|"track used codes"| EXISTING_CODES
 
-    subgraph FSS_NB["⑦ cnous/fss/clean_fss.ipynb"]
-        f1["Load CSV · clean + uppercase names\nparse dates · organisme='cnous'\nsituation='boursier'"]
-        f2["Filter DOB 1997-2026 · remove invalid rows\ndedup on email · add 4h to birthdates\nserialize allocataire + adresse_allocataire → JSON"]
-        f3["Generate id_psp codes\nexcluding existing codes\nadd default DB columns"]
-        f1-->f2-->f3
+    subgraph CNOUS_DEC["⑦ cnous/2026-12-21-cnous/run_cnous_december_2026.sh  ·  one-shot run"]
+        f1["Load the 38 columns by name\nmap → the 19 columns of ④, same cleaning\ndrop rows without an email · dedup INE, courriel, identity"]
+        f2["Set aside who lamp01 already holds\nmatch_beneficiaires.sql, then INE / courriel / identity"]
+        f3["Production columns and id_psp codes\nsame functions as ③"]
+        f4["Drop in /nfs/run · wait for production\ninject lamp01 · execute ⑨"]
+        f1-->f2-->f3-->f4
     end
 
-    FSS_RAW --> f1
+    CNOUS_DEC_RAW --> f1
     EXISTING_CODES -.->|"seed"| f3
-    f3 --> DB_FSS[("DB_FSS_EXPORT_2026\nCSV + id_psp")]:::finalFile
+    f3 -.->|"track used codes"| EXISTING_CODES
+    f3 --> DB_CNOUS_DEC[("cnous-december-2026.csv\nCSV + id_psp")]:::finalFile
 
     subgraph EMAIL_NB["⑨ linkmobility/1_email_campaign.ipynb  ·  run once per source, like ③"]
         e1["Load ONE *-with-codes.csv (CAMPAIGN_INPUT_PATHFILE_2026)\noptional: drop codes listed in CAMPAIGN_EXCLUDED_CODES_PATHFILE_2026\nunwrap allocataire JSON · filter: keep rows with email only"]
@@ -274,6 +293,7 @@ flowchart TB
     %% campaign needs id_psp (kept as `code`), but no production DB id (see
     %% 1_email_campaign.ipynb summary).
     FINAL_DB -->|"CNAF/CNAF_AAH_AEEH/CNAF_AEEH/\nMSA/MSA_AAH_AEEH"| e1
+    DB_CNOUS_DEC --> e1
     e3 -->|"allocataire = benef"| CAMP_B[("Campaign CSV B\ndirect beneficiaries")]:::campaignFile
     e3 -->|"allocataire ≠ benef"| CAMP_BA[("Campaign CSV B+A\nindirect beneficiaries")]:::campaignFile
 
