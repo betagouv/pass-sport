@@ -621,7 +621,8 @@ Le **31 décembre 2026 à 23h59** (heure de Paris), plus aucun code n'est fabriq
 `run_fc_pipeline.sh` termine alors le passage laissé inachevé s'il y en a un, pose le job courriel
 pour les codes déjà créés, et s'arrête en `fermee` : les demandes encore `eligible_pending` le
 restent, sans code ni rapprochement avec lamp01. Le site suit la même règle
-(`site/utils/closure.ts`) : changer la date, c'est la changer aux deux endroits.
+(`site/utils/closure.ts`) et ferme l'espace FranceConnect : ni connexion, ni consultation d'un
+code déjà obtenu. Changer la date, c'est la changer aux deux endroits.
 
 `PASS_SPORT_IS_CLOSED=yes ./run_fc_pipeline.sh --dry-run` joue la fermeture à l'avance. Ne jamais
 laisser `no` dans `data/.env` : la campagne ne se fermerait plus toute seule.

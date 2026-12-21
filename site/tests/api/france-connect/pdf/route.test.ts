@@ -66,6 +66,10 @@ beforeEach(() => {
   mockedGeneratePdfBuffer.mockResolvedValue(Buffer.from('pdf-bytes'));
 });
 
+afterEach(() => {
+  process.env.PASS_SPORT_IS_CLOSED = 'no';
+});
+
 describe('GET /api/france-connect/pdf', () => {
   it('rejects an unauthenticated caller before looking anything up', async () => {
     mockedLoadPocResult.mockResolvedValue(null);
@@ -73,6 +77,18 @@ describe('GET /api/france-connect/pdf', () => {
     const response = await GET(request());
 
     expect(response.status).toBe(401);
+    expect(mockedFindResultsForSub).not.toHaveBeenCalled();
+    expect(mockedGeneratePdfBuffer).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 once closed, even for a code already obtained', async () => {
+    process.env.PASS_SPORT_IS_CLOSED = 'yes';
+    authenticate();
+    mockedFindResultsForSub.mockResolvedValue([result({ code: '24-ZORV-QYXA' })]);
+
+    const response = await GET(request());
+
+    expect(response.status).toBe(403);
     expect(mockedFindResultsForSub).not.toHaveBeenCalled();
     expect(mockedGeneratePdfBuffer).not.toHaveBeenCalled();
   });

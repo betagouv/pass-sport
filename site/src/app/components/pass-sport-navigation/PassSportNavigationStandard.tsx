@@ -45,22 +45,23 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
   // Only reachable while a POC session is live, so the entry only makes sense in the
   // navigation bar for a connected user — unlike the rest of navigationItemStandard,
   // which is the same for everyone.
-  const navigationItems: NavigationItem[] = pocUserName
-    ? [
-        ...navigationItemStandard,
-        {
-          link: '/v2/test-eligibilite?status=ok',
-          text: 'Ma demande',
-        },
-      ]
-    : navigationItemStandard;
+  const navigationItems: NavigationItem[] =
+    pocUserName && !closed
+      ? [
+          ...navigationItemStandard,
+          {
+            link: '/v2/test-eligibilite?status=ok',
+            text: 'Ma demande',
+          },
+        ]
+      : navigationItemStandard;
 
   const requestAccess: HeaderProps.QuickAccessItem = {
     iconId: 'fr-icon-article-fill',
     linkProps: {
       href: '/v2/test-eligibilite',
     },
-    text: closed ? 'Retrouver mon code' : 'Accéder à ma demande',
+    text: 'Accéder à ma demande',
   };
 
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -120,7 +121,6 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
                     )}
                   </span>
                 </p>,
-                ...(closed ? [requestAccess] : []),
                 {
                   iconId: 'fr-icon-logout-box-r-line',
                   text: 'Se déconnecter',
@@ -131,7 +131,7 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
                   },
                 },
               ]
-            : closed || (CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest)
+            : !closed && CODES_OBTAINABLE && hasAlreadyUsedSimplifiedEligibilityTest
               ? [requestAccess]
               : []
         }

@@ -84,6 +84,10 @@ export async function GET(): Promise<Response> {
       return reply({ error: 'Non disponible.' }, 404);
     }
 
+    if (isPasSportClosed()) {
+      return reply({ error: 'La campagne pass Sport est fermée.' }, 403);
+    }
+
     const pocResult = await loadPocResult();
 
     if (!pocResult) {

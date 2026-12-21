@@ -25,7 +25,7 @@ export const NAVIGATION_ITEM_MAP: { [key: string]: string } = {
 
 const CLUB_DETAILS_ROUTE_PREFIX = '/v2/trouver-un-club/';
 
-export default function PassSportBreadcrumbStandard({ closed }: { closed: boolean }) {
+export default function PassSportBreadcrumbStandard() {
   // The dashboard segment is its access key: never display it.
   const paths = usePathname()?.replace(/^(\/tableau-de-bord(?:-public)?)\/.*/, '$1');
 
@@ -51,11 +51,7 @@ export default function PassSportBreadcrumbStandard({ closed }: { closed: boolea
         <div>
           <Breadcrumb
             homeLinkProps={{ href: '/v2/accueil' }}
-            currentPageLabel={
-              closed && paths === '/v2/test-eligibilite'
-                ? 'Retrouver mon code pass Sport'
-                : NAVIGATION_ITEM_MAP[paths]
-            }
+            currentPageLabel={NAVIGATION_ITEM_MAP[paths]}
             segments={[]}
           />
         </div>

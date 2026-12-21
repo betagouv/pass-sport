@@ -88,8 +88,8 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
-  // Once closed, /v2/test-eligibilite stays up: it is where an existing code is retrieved.
-  if (isPasSportClosed() && pathname.startsWith('/v2/test-eligibilite/hors-france-connect')) {
+  // Once closed, no code can be requested nor retrieved, FranceConnect or not.
+  if (isPasSportClosed() && pathname.startsWith('/v2/test-eligibilite')) {
     // Permanent so that search engines drop the URL, never cached so that it can be reopened.
     return NextResponse.redirect(new URL('/v2/accueil', request.url), {
       status: 308,

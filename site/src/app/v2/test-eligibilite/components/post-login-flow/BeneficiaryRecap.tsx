@@ -64,18 +64,10 @@ const STATUS_DISPLAYS_BY_VERDICT: Record<Verdict, StatusDisplay[]> = {
   not_eligible: [{ severity: 'error', label: 'Non-Eligible' }],
 };
 
-const CODE_NOT_CREATED: StatusDisplay = { severity: 'info', label: 'Code non créé' };
-
 export const PENDING_CODE_MESSAGE =
-  'Vous allez recevoir votre code individuel par courrier électronique à l’adresse email FranceConnect dans les prochains jours. Si vous n’avez pas reçu votre code dans les 72 heures, vous pourrez le retrouver dans votre espace en FranceConnect.';
+  'Vous allez recevoir votre code individuel par courrier électronique à l’adresse email FranceConnect dans les prochains jours. Si vous n’avez pas reçu votre code dans les 72 heures, vous pourrez le retrouver dans votre espace en FranceConnect jusqu’au 31 décembre 2026.';
 
-const CLOSED_PENDING_MESSAGE =
-  'La campagne pass Sport s’est terminée avant la création de votre code. Aucun code ne sera créé.';
-
-const CLOSED_MAILED_CODE_MESSAGE =
-  'Votre code vous a été envoyé par courrier électronique. Pensez à vérifier vos courriers indésirables.';
-
-const verdictMessage = (b: BeneficiaryResult, closed: boolean): ReactNode => {
+const verdictMessage = (b: BeneficiaryResult): ReactNode => {
   switch (b.verdict) {
     case 'eligible_confirmed':
       // Rows written before the code was stored carry a verdict but no code — for those,
@@ -84,23 +76,17 @@ const verdictMessage = (b: BeneficiaryResult, closed: boolean): ReactNode => {
         <>
           Le code pass Sport suivant est disponible&nbsp;: <strong>{b.code}</strong>.
         </>
-      ) : closed ? (
-        CLOSED_MAILED_CODE_MESSAGE
       ) : (
         PENDING_CODE_MESSAGE
       );
     case 'eligible_pending':
-      return closed ? CLOSED_PENDING_MESSAGE : PENDING_CODE_MESSAGE;
+      return PENDING_CODE_MESSAGE;
     case 'not_eligible':
       return (
         <>
           Vos informations ont été trouvées, mais vous ne remplissez pas les conditions requises
           pour bénéficier du pass Sport cette année. Si vous pensez qu’il s’agit d’une erreur, nous
-          vous invitons à vérifier votre situation auprès de l’organisme concerné.{' '}
-          {closed && (
-            <>La campagne pass Sport étant fermée, il n’est plus possible d’obtenir un code. </>
-          )}
-          Consultez la{' '}
+          vous invitons à vérifier votre situation auprès de l’organisme concerné. Consultez la{' '}
           <Link href="/v2/une-question" className="fr-link">
             FAQ
           </Link>
@@ -139,14 +125,8 @@ const StatusBadgesFor = ({ displays }: { displays: StatusDisplay[] }) => (
   </ul>
 );
 
-export const StatusBadge = ({ verdict, closed }: { verdict: Verdict; closed: boolean }) => (
-  <StatusBadgesFor
-    displays={
-      closed && verdict === 'eligible_pending'
-        ? [CODE_NOT_CREATED]
-        : STATUS_DISPLAYS_BY_VERDICT[verdict]
-    }
-  />
+export const StatusBadge = ({ verdict }: { verdict: Verdict }) => (
+  <StatusBadgesFor displays={STATUS_DISPLAYS_BY_VERDICT[verdict]} />
 );
 
 export const ProcessingBadge = () => <StatusBadgesFor displays={[PROCESSING]} />;
@@ -162,8 +142,6 @@ interface Props {
   relanceAvailableAt?: string | null;
   relanceEnabled?: boolean;
   relanceAllowlistOnly?: boolean;
-  // The campaign is over: existing codes only, nothing more to wait for or to relaunch.
-  closed?: boolean;
 }
 
 export default function BeneficiaryRecap({
@@ -173,7 +151,6 @@ export default function BeneficiaryRecap({
   relanceAvailableAt = null,
   relanceEnabled = false,
   relanceAllowlistOnly = false,
-  closed = false,
 }: Props) {
   if (beneficiaries.length === 0) {
     return (
@@ -183,12 +160,10 @@ export default function BeneficiaryRecap({
           action="résultat"
           name="aucun bénéficiaire trouvé"
         />
-        <h2 className="fr-alert__title">{closed ? 'Aucun code trouvé' : 'Demande enregistrée'}</h2>
+        <h2 className="fr-alert__title">Demande enregistrée</h2>
         <p>
-          {closed
-            ? 'Aucun code pass Sport n’est rattaché à ce compte FranceConnect. La campagne étant fermée, il n’est plus possible d’en demander un.'
-            : 'Après vérification, nous n’avons pas retrouvé vos informations dans les bases de données des bénéficiaires, avec les informations saisies.'}{' '}
-          Consultez la{' '}
+          Après vérification, nous n’avons pas retrouvé vos informations dans les bases de données
+          des bénéficiaires, avec les informations saisies. Consultez la{' '}
           <Link href="/v2/une-question" className="fr-link">
             FAQ
           </Link>
@@ -219,14 +194,14 @@ export default function BeneficiaryRecap({
           border
           title={who(b, allocataireIdentity)}
           titleAs="h3"
-          start={<StatusBadge verdict={b.verdict} closed={closed} />}
-          desc={verdictMessage(b, closed)}
+          start={<StatusBadge verdict={b.verdict} />}
+          desc={verdictMessage(b)}
           classes={{ desc: 'fr-text--md' }}
           end={downloadLink(b, i)}
         />
       ))}
 
-      {!closed && relanceEnabled && canRerun(beneficiaries, relanceAllowlistOnly) && (
+      {relanceEnabled && canRerun(beneficiaries, relanceAllowlistOnly) && (
         <RelanceButton availableAt={relanceAvailableAt} />
       )}
     </section>
