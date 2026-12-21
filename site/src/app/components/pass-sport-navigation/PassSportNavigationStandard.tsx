@@ -2,6 +2,7 @@
 
 import { FOOTER_BRAND_TOP } from '@/app/constants/footer-brand-top';
 import Header, { type HeaderProps } from '@codegouvfr/react-dsfr/Header';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { navigationItemStandard, NavigationItem } from './navigation';
 import styles from './styles.module.scss';
@@ -149,7 +150,21 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
       {closed ? (
         <Notice
           severity="info"
-          title="La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026."
+          title={
+            <>
+              La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026. Néanmoins, les
+              structures sportives peuvent enregistrer les codes pass Sport sur{' '}
+              <Link
+                href="https://associations.gouv.fr/le-compte-asso"
+                target="_blank"
+                rel="noopener external"
+                title="le Compte Asso - nouvelle fenêtre"
+              >
+                le Compte Asso
+              </Link>{' '}
+              jusqu&apos;au 31 janvier 2027.
+            </>
+          }
         />
       ) : (
         <Notice
