@@ -2,9 +2,14 @@ import { NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { findResultsForSub } from '@/app/services/applications';
 import { loadPocResult } from '@/app/api/france-connect/session';
+import { isPasSportClosed } from '@/utils/closure';
 
 export async function GET(): Promise<Response> {
   try {
+    if (isPasSportClosed()) {
+      return NextResponse.json({ error: 'La campagne pass Sport est fermée.' }, { status: 403 });
+    }
+
     const pocResult = await loadPocResult();
 
     if (!pocResult) {

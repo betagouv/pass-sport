@@ -3,6 +3,7 @@ import { loadPocResult } from '@/app/api/france-connect/session';
 import { findResultsForSub } from '@/app/services/applications';
 import type { BeneficiaryResult } from '@/app/services/applications';
 import { generatePdfBuffer } from '@/app/api/eligibility-test/verdict/generate-pdf-buffer';
+import { isPasSportClosed } from '@/utils/closure';
 
 // The caller names a child by its position in their own result set rather than by its code: an
 // index is opaque, not replayable, and safe to see in an access log. No position is addressable
@@ -24,6 +25,10 @@ const selectTarget = (
 
 export async function GET(request: Request): Promise<Response> {
   try {
+    if (isPasSportClosed()) {
+      return Response.json({ error: 'La campagne pass Sport est fermée.' }, { status: 403 });
+    }
+
     const pocResult = await loadPocResult();
 
     if (!pocResult) {

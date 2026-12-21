@@ -61,7 +61,7 @@ export default async function RootLayout({
           pocUserEmail={pocUserEmail}
           closed={closed}
         />
-        <PassSportBreadcrumbStandard closed={closed} />
+        <PassSportBreadcrumbStandard />
         <DsfrProvider lang={lang}>{children}</DsfrProvider>
         <PassSportFooter />
       </body>
