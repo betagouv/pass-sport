@@ -195,8 +195,8 @@ importers:
   .:
     dependencies:
       '@codegouvfr/react-dsfr':
-        specifier: ^1.36.0
-        version: 1.36.0
+        specifier: ^1.36.2
+        version: 1.36.2
       '@react-pdf/renderer':
         specifier: ^4.9.0
         version: 4.9.0(react@19.2.8)
@@ -530,8 +530,8 @@ packages:
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
 
-  '@codegouvfr/react-dsfr@1.36.0':
-    resolution: {integrity: sha512-+rhqdCynxyzWTeNmUbBTzsnikiTsx5IRvahlMRohObrJEReiZowAs2x8qW/OeewaNLCwyTWzRGg7fbY3Sw1qnw==}
+  '@codegouvfr/react-dsfr@1.36.2':
+    resolution: {integrity: sha512-KzMYfIZBrHE6nONLFwtYC8aeAIfkmUfqBOqF2SD9d80rhJRyjC/u5Ric0oUUDlJ2EOi+um6LxdoFL4JJAApybQ==}
     hasBin: true
     peerDependencies:
       '@gouvfr/dsfr-chart': ^1.0.0
@@ -5398,7 +5398,7 @@ snapshots:
 
   '@bcoe/v8-coverage@0.2.3': {}
 
-  '@codegouvfr/react-dsfr@1.36.0':
+  '@codegouvfr/react-dsfr@1.36.2':
     dependencies:
       tsafe: 1.8.12
       yargs-parser: 21.1.1
