@@ -8,7 +8,9 @@ deliveries: it is brought to that shape, then cleaned as clean_cnous.ipynb does
 (clean_cnous_lib.clean_cnous_rows). franceconnect/match_beneficiaires.sql runs between the two
 steps, from the shell script.
 
-No row is dropped on its bourse status nor its radiation. A boursier without an email is.
+Kept: « Radiation » = N and a birthdate, 2010-12-31 at the latest. The bourse statuses are only
+reported. A boursier without an email gets a code too, the Link Mobility notebook leaves them out.
+Of several prénoms, only the first is delivered.
 
 Every path is an argument and must be absolute.
 
@@ -19,6 +21,7 @@ import argparse
 import csv
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -62,14 +65,20 @@ GENRE_BY_CIVILITE = {
 }
 QUALITE_BY_GENRE = {'M': 'M', 'F': 'Mme'}
 
-# Counted value by value in the run report: nothing is filtered on them.
+NOT_RADIATED = 'N'
+# 16 years old by the end of the campaign year.
+DOB_MAX = datetime(2010, 12, 31)
+
+# Counted value by value in the run report, over the whole export.
 REPORTED_COLUMNS = [
     'Boursier', 'Statut de la bourse', 'Statut du boursier', 'Radiation', 'Année de Campagne',
     'Fiabilité du dossier',
 ]
 REPORTED_VALUES_MAX = 15
 
-REJECT_COLUMNS = ['INE', 'Nom de naissance', 'Prénom', 'Date de naissance', 'Civilité', 'Email']
+REJECT_COLUMNS = [
+    'INE', 'Nom de naissance', 'Prénom', 'Date de naissance', 'Civilité', 'Email', 'Radiation',
+]
 
 REQUIRED_COLUMN_LABELS = {
     'nom': 'Nom de naissance',
@@ -78,8 +87,9 @@ REQUIRED_COLUMN_LABELS = {
     'genre': 'Civilité',
 }
 
+MOTIF_RADIATED = f'radiation-autre-que-{NOT_RADIATED}'
 MOTIF_OUT_OF_WINDOW = 'hors-fenetre'
-MOTIF_WITHOUT_EMAIL = 'sans-email'
+MOTIF_TOO_YOUNG = f'ne-apres-le-{DOB_MAX:%d-%m-%Y}'
 MOTIF_SQL_MATCH = 'match_beneficiaires'
 
 # The production columns, plus what `codes` matches on before dropping it.
@@ -147,6 +157,11 @@ def parse_birthdate(birthdate: pd.Series) -> pd.Series:
     return parsed
 
 
+def first_prenom(prenom: pd.Series) -> pd.Series:
+    """'Kalisse' out of 'Kalisse Maud' or 'Kalisse, Maud'. A hyphenated prénom stays whole."""
+    return prenom.str.extract(r'([^\s,]+)', expand=False)
+
+
 def to_cnous_columns(export: pd.DataFrame) -> pd.DataFrame:
     """The export in the 19-column shape clean_cnous_lib.clean_cnous_rows takes.
 
@@ -156,16 +171,17 @@ def to_cnous_columns(export: pd.DataFrame) -> pd.DataFrame:
     genre = parse_genre(export['Civilité'])
     birthdate = parse_birthdate(export['Date de naissance'])
     birthplace = export['Lieu de naissance']
+    prenom = first_prenom(export['Prénom'])
 
     return pd.DataFrame({
         'date_naissance': birthdate.dt.strftime('%Y-%m-%d'),
         'nom': export['Nom de naissance'],
-        'prenom': export['Prénom'],
+        'prenom': prenom,
         'genre': genre,
         'allocataire-qualite': genre.map(QUALITE_BY_GENRE),
         'allocataire-matricule': export['INE'],
         'allocataire-nom': export['Nom de naissance'],
-        'allocataire-prenom': export['Prénom'],
+        'allocataire-prenom': prenom,
         'allocataire-courriel': export['Email'],
         'allocataire-adte_naissance': birthdate.dt.strftime('%d/%m/%Y'),
         'allocataire-code_insee_commune_naissance': export['Code COG lieu naissance'],
@@ -228,7 +244,10 @@ def describe_export(export: pd.DataFrame, kept: pd.DataFrame) -> dict:
     return report | {
         'retenus_avec_date_de_radiation': int(source['Date de radiation'].notna().sum()),
         'retenus_sans_ine': int(source['INE'].isna().sum()),
-        'retenus_email_sans_arobase': int((~source['Email'].str.contains('@')).sum()),
+        'retenus_reduits_au_premier_prenom': int(
+            source['Prénom'].ne(first_prenom(source['Prénom'])).sum()),
+        'retenus_sans_email': int(source['Email'].isna().sum()),
+        'retenus_email_sans_arobase': int(source['Email'].str.contains('@').eq(False).sum()),
         'retenus_lieu_de_naissance_numerique': numeric_places['Lieu de naissance'],
         'retenus_lieu_de_residence_numerique': numeric_places['Lieu de résidence'],
         'retenus_nes_a_l_etranger_mis_en_france': int((
@@ -242,19 +261,28 @@ def clean(input_filepath, cog_pays_filepath, output_filepath, match_filepath,
     export = read_export(input_filepath)
     df_cog_pays = pd.read_csv(cog_pays_filepath, dtype=str, keep_default_na=False)
 
-    raw = to_cnous_columns(export)
+    not_radiated = export['Radiation'].eq(NOT_RADIATED)
+    if not not_radiated.any():
+        values = export['Radiation'].fillna('(vide)').value_counts().head(REPORTED_VALUES_MAX)
+        raise ExportError(
+            f"aucune ligne avec « Radiation » = {NOT_RADIATED}, valeurs lues : {values.to_dict()}")
+    motifs = dict.fromkeys(export.index[~not_radiated], MOTIF_RADIATED)
+
+    raw = to_cnous_columns(export[not_radiated])
     df, cleaning_report = cnous.clean_cnous_rows(raw, df_cog_pays)
-    motifs = cleaning_motifs(raw, df)
+    motifs |= cleaning_motifs(raw, df)
     assert list(motifs.values()).count(MOTIF_OUT_OF_WINDOW) == cleaning_report['hors_fenetre']
 
-    # Ahead of the duplicates: of two rows of the same person, the one with an email stays.
-    without_email = df['allocataire-courriel'].isna()
-    motifs |= dict.fromkeys(df.index[without_email], MOTIF_WITHOUT_EMAIL)
-    df = df[~without_email]
+    too_young = df['date_naissance'].dt.normalize() > DOB_MAX
+    motifs |= dict.fromkeys(df.index[too_young], MOTIF_TOO_YOUNG)
+    df = df[~too_young]
     if df.empty:
         raise ExportError(f"aucune ligne exploitable sur {len(export)}")
 
-    df, duplicates = drop_file_duplicates(df)
+    # Of two rows of the same person, the one with an email stays.
+    df, duplicates = drop_file_duplicates(
+        df.sort_values('allocataire-courriel', key=pd.isna, kind='stable'))
+    df = df.sort_index()
     motifs |= duplicates
     assert len(export) == len(motifs) + len(df)
 
@@ -311,6 +339,8 @@ def split_known(df: pd.DataFrame, matched: pd.DataFrame, unmatched: pd.DataFrame
     to_code = df[~is_matched & ~is_inconclusive]
     # The identity key cannot be built on a frame without rows.
     if not to_code.empty:
+        # lamp01 can hold every prénom of a boursier this file brings down to the first.
+        lamp = pd.concat([lamp, lamp.assign(prenom=first_prenom(lamp['prenom']))])
         to_code, known_by_cnous = cnous.split_already_in_lamp(to_code, lamp)
         known = pd.concat([known, known_by_cnous])
 
@@ -351,6 +381,7 @@ def draw_codes(cleaned_filepath, lamp_filepath, matched_filepath, unmatched_file
         **{f"deja_en_base ({motif})": count for motif, count in known['motif'].value_counts().items()},
         'a_verifier': len(to_review),
         'codes_generes': len(coded),
+        'codes_sans_email': int(to_code['allocataire-courriel'].eq('').sum()),
         'genre_M': int(coded['genre'].eq('M').sum()),
         'genre_F': int(coded['genre'].eq('F').sum()),
         'codes_suivis': tracked,

@@ -42,14 +42,17 @@ one-shot run (stop the FranceConnect and Grist/DN crons first):
 /srv/pass-sport/data/2026/partners/cnous/2026-12-21-cnous/run_cnous_december_2026.sh --dry-run
 ```
 
-It reads `/srv/pass-sport/data/2026/partners/cnous/2026_12_21_export.csv`, or the absolute path given
-as argument. [cnous_pipeline_december_2026.py](partners/cnous/2026-12-21-cnous/cnous_pipeline_december_2026.py)
-brings the export to the 19 columns of ④ and cleans it the same way. No row is dropped on its bourse
-status nor its radiation, the run log only counts them; a boursier without an email is dropped. Who
-already holds a code is set aside by `match_beneficiaires.sql`, then on INE, courriel or identity
-(`deja-en-base.csv`); who the SQL reaches without a single answer gets no code either
-(`a-verifier.csv`). Once production then lamp01 hold the codes, the runner executes ⑨ and leaves
-`link-mobility.csv`, the file to hand over to Link Mobility, in its run directory.
+It reads `/srv/pass-sport/data/2026/partners/cnous/2026_12_21_export.csv`, or the absolute path
+given as argument.
+[cnous_pipeline_december_2026.py](partners/cnous/2026-12-21-cnous/cnous_pipeline_december_2026.py)
+brings the export to the 19 columns of ④ and cleans it the same way, keeping the first prénom
+only. Dropped to `rejets.csv`: a `Radiation` other than `N`, no birthdate, born after 2010-12-31,
+a duplicate. The bourse statuses are only counted in the run log. Who already holds a code is set
+aside by `match_beneficiaires.sql`, then on INE, courriel or identity (`deja-en-base.csv`); who
+the SQL reaches without a single answer gets no code either (`a-verifier.csv`). Once production
+then lamp01 hold the codes, the runner executes ⑨ and leaves `link-mobility.csv`, the file to hand
+over to Link Mobility, in its run directory: the boursiers without an email hold a code but are
+not in it.
 
 The CPS de Saint-Pierre-et-Miquelon file of 2026-11-17 goes through
 [partners/spm/run_spm.sh](partners/spm/run_spm.sh), a one-shot run of the same shape (stop the
@@ -270,7 +273,7 @@ flowchart TB
     cn4 -.->|"track used codes"| EXISTING_CODES
 
     subgraph CNOUS_DEC["⑦ cnous/2026-12-21-cnous/run_cnous_december_2026.sh  ·  one-shot run"]
-        f1["Load the 38 columns by name\nmap → the 19 columns of ④, same cleaning\ndrop rows without an email · dedup INE, courriel, identity"]
+        f1["Load the 38 columns by name\nmap → the 19 columns of ④, same cleaning\nkeep Radiation = N, born by 2010-12-31 · dedup INE, courriel, identity"]
         f2["Set aside who lamp01 already holds\nmatch_beneficiaires.sql, then INE / courriel / identity"]
         f3["Production columns and id_psp codes\nsame functions as ③"]
         f4["Drop in /nfs/run · wait for production\ninject lamp01 · execute ⑨"]

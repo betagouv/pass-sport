@@ -42,10 +42,11 @@ LINKS = [
 ]
 
 
-def boursier(ine, nom, prenom, email, birthdate='14/05/2003', civilite='MME') -> dict:
+def boursier(ine, nom, prenom, email, birthdate='14/05/2003', civilite='MME', radiation='N') -> dict:
     return {
         'INE': ine, 'Nom de naissance': nom, 'Prénom': prenom, 'Email': email,
-        'Date de naissance': birthdate, 'Civilité': civilite, 'Lieu de naissance': 'Morbélac',
+        'Date de naissance': birthdate, 'Civilité': civilite, 'Radiation': radiation,
+        'Lieu de naissance': 'Morbélac',
         'Code COG lieu naissance': '54395', 'Lieu de résidence': 'Vardèle-les-Morbin',
         'Code postal lieu de résidence': '1600', 'Code COG lieu de résidence': '1427'}
 
@@ -54,8 +55,11 @@ EXPORT_ROWS = [
     boursier('999990001ZZ', 'Vornidél', 'Kalisse', 'kalisse@example.org'),
     boursier('999990002YY', 'Trambozi', 'Ultan', 'ultan@example.org', '02/11/2007', 'M'),
     boursier('999990003XX', 'Quervano', 'Zolie', 'zolie@example.org', '08/07/1999'),
-    boursier('999990004WW', 'Drabelune', 'Orsika', 'Orsika@example.org', '21/03/2002'),
+    boursier('999990004WW', 'Drabelune', 'Orsika Maëlte', 'Orsika@example.org', '21/03/2002'),
     boursier('999990005VV', 'Melquorin', 'Tybalde', '', '30/09/2004', 'M'),
+    boursier('999990006UU', 'Zolvarin', 'Quenby', 'quenby@example.org', '12/06/2001', radiation='O'),
+    boursier('999990007TT', 'Norbazel', 'Ildane', 'ildane@example.org', ''),
+    boursier('999990008SS', 'Belquavo', 'Rinzo', 'rinzo@example.org', '03/02/2014', 'M'),
 ]
 
 # Known by INE; as an AEEH child; as a boursier under another INE.
@@ -65,7 +69,7 @@ insert into public.beneficiaires
 values
   ('26-AAAA-AAAA', 'AUTRE NOM', 'KALISSE', '2003-05-14 04:00', 'F', 'cnous', 'boursier', '999990001ZZ', 5),
   ('26-BBBB-BBBB', 'TRAMBOZI', 'ULTAN', '2007-11-02 04:00', 'M', 'CAF', 'AEEH', '1234567', 5),
-  ('26-CCCC-CCCC', 'QUERVANO', 'ZOLIE', '1999-07-08 04:00', 'F', 'cnous', 'boursier', '999999999AA', 5)
+  ('26-CCCC-CCCC', 'QUERVANO', 'ZOLIE MARGUENE', '1999-07-08 04:00', 'F', 'cnous', 'boursier', '999999999AA', 5)
 """
 
 
@@ -196,32 +200,38 @@ def test_dry_run_changes_nothing_outside_its_run_directory(workspace):
     assert not (run_dir / 'existing-codes-dry-run.csv').exists()
 
 
-def test_real_run_codes_the_only_unknown_boursier_with_an_email(workspace):
+def test_real_run_codes_the_unknown_eligible_boursiers(workspace):
     result = workspace.run()
     assert result.returncode == 0, result.stdout + result.stderr
     run_dir = workspace.last_run
 
     coded = read(run_dir / 'cnous-december-2026.csv')
-    assert coded['nom'].tolist() == ['DRABELUNE']
-    code = coded.loc[0, 'id_psp']
+    assert coded[['nom', 'prenom']].values.tolist() == [['DRABELUNE', 'ORSIKA'], ['MELQUORIN', 'TYBALDE']]
+    code, code_without_email = coded['id_psp']
 
     known = read(run_dir / 'deja-en-base.csv')
     assert sorted(known[['nom', 'motif', 'id_psp_existant']].values.tolist()) == [
         ['QUERVANO', 'identite', '26-CCCC-CCCC'],
         ['TRAMBOZI', 'match_beneficiaires', '26-BBBB-BBBB'],
         ['VORNIDEL', 'match_beneficiaires', '26-AAAA-AAAA']]
-    assert read(run_dir / 'rejets.csv')[['INE', 'motif']].values.tolist() == [['999990005VV', 'sans-email']]
+    assert read(run_dir / 'rejets.csv')[['INE', 'motif']].values.tolist() == [
+        ['999990006UU', 'radiation-autre-que-N'], ['999990007TT', 'champ vide : Date de naissance'],
+        ['999990008SS', 'ne-apres-le-31-12-2010']]
     assert read(run_dir / 'a-verifier.csv').empty
 
-    assert workspace.lamp_codes() == sorted(['26-AAAA-AAAA', '26-BBBB-BBBB', '26-CCCC-CCCC', code])
+    assert workspace.lamp_codes() == sorted(
+        ['26-AAAA-AAAA', '26-BBBB-BBBB', '26-CCCC-CCCC', code, code_without_email])
     assert workspace.sql(
         'select allocataire_matricule, allocataire_courriel, organisme, situation, exercice_id, '
         f"adresse_allocataire_code_postal from public.beneficiaires where id_psp = '{code}'"
     ).stdout.strip() == '999990004WW|orsika@example.org|cnous|boursier|5|01600'
-    assert code in read(workspace.codes)['code'].tolist()
+    assert workspace.sql(
+        'select allocataire_matricule, allocataire_courriel is null from public.beneficiaires '
+        f"where id_psp = '{code_without_email}'").stdout.strip() == '999990005VV|t'
+    assert {code, code_without_email} <= set(read(workspace.codes)['code'])
 
     [dropped] = workspace.dropped()
-    assert dropped.parent.name == 'succes' and dropped.name.startswith('beneficiaires-insertion-1-')
+    assert dropped.parent.name == 'succes' and dropped.name.startswith('beneficiaires-insertion-2-')
     assert dropped.read_bytes() == (run_dir / 'cnous-december-2026.csv').read_bytes()
 
     link_mobility = read(run_dir / 'link-mobility.csv', sep=',')
@@ -231,13 +241,26 @@ def test_real_run_codes_the_only_unknown_boursier_with_an_email(workspace):
         'beneficiaire_date_naissance': '21/03/2002', 'code': code}]
     assert not (workspace.runs / 'a-reprendre').exists()
 
-    # The same export again: everyone with an email is now in lamp01.
+    # The same export again: every eligible boursier is now in lamp01.
     rerun = workspace.run()
 
     assert rerun.returncode == 0, rerun.stdout + rerun.stderr
     assert 'rien à déposer' in rerun.stdout
-    assert len(workspace.lamp_codes()) == 4
+    assert len(workspace.lamp_codes()) == 5
     assert workspace.dropped() == [dropped]
+
+
+def test_without_any_email_there_is_no_link_mobility_csv(workspace):
+    write_export(workspace.root / CNOUS_PATH / '2026_12_21_export.csv',
+                 *(row | {'Email': ''} for row in EXPORT_ROWS))
+
+    result = workspace.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'aucun email parmi les codes : pas de CSV Link Mobility' in result.stdout
+    assert 'à transmettre à Link Mobility' not in result.stdout
+    assert len(workspace.lamp_codes()) == 5
+    assert not (workspace.last_run / 'link-mobility.csv').exists()
 
 
 def test_a_drop_production_refuses_blocks_the_next_run(workspace):

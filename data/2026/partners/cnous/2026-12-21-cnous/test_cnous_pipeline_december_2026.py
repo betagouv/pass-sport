@@ -28,6 +28,7 @@ BOURSIER = {
     'Email': 'Kalisse.Vornidel@example.org',
     'Statut du boursier': 'Actif',
     'Boursier': 'Oui',
+    'Radiation': 'N',
     'Code postal lieu de résidence': '1600',
     'Code COG lieu de résidence': '1427',
     'Code COG lieu naissance': '54395',
@@ -41,6 +42,7 @@ OTHER = {
     'Date de naissance': '02/11/2001',
     'Civilité': 'M',
     'Email': 'ultan.trambozi@example.org',
+    'Radiation': 'N',
 }
 
 
@@ -123,6 +125,14 @@ def test_an_unreadable_birthdate_stops_the_run(tmp_path, birthdate):
         run_clean(tmp_path, BOURSIER | {'Date de naissance': birthdate})
 
 
+@pytest.mark.parametrize('prenom, expected', [
+    ('Kalisse', 'Kalisse'), ('Kalisse Maud', 'Kalisse'), ('Kalisse, Maud', 'Kalisse'),
+    ('Kalisse\xa0Maud', 'Kalisse'), ('Kalisse-Maud Orsika', 'Kalisse-Maud'),
+])
+def test_first_prenom(prenom, expected):
+    assert pipeline.first_prenom(pd.Series([prenom])).tolist() == [expected]
+
+
 # --- clean ------------------------------------------------------------------------
 
 def test_clean_writes_a_boursier_as_the_cnous_notebook_does(tmp_path):
@@ -161,31 +171,75 @@ def test_clean_reads_a_birth_abroad_off_the_cog_code(tmp_path):
     assert stats['retenus_nes_a_l_etranger_mis_en_france'] == 0
 
 
-def test_clean_keeps_every_status_and_reports_them(tmp_path):
+def test_clean_keeps_every_bourse_status_and_reports_them(tmp_path):
     stats, cleaned, _, _ = run_clean(
         tmp_path, BOURSIER,
-        OTHER | {'Boursier': 'Non', 'Statut du boursier': 'Radié', 'Date de radiation': '01/10/2026'})
+        OTHER | {'Boursier': 'Non', 'Statut du boursier': 'Suspendu', 'Date de radiation': '01/10/2026'})
 
     assert len(cleaned) == 2
     assert stats['« Boursier »'] in ('Oui=1, Non=1', 'Non=1, Oui=1')
-    assert stats['« Radiation »'] == '(vide)=2'
+    assert stats['« Radiation »'] == 'N=2'
     assert stats['retenus_avec_date_de_radiation'] == 1
 
 
-@pytest.mark.parametrize('email', ['', '   '])
-def test_clean_drops_a_boursier_without_an_email(tmp_path, email):
-    stats, cleaned, candidates, rejects = run_clean(tmp_path, BOURSIER, OTHER | {'Email': email})
+@pytest.mark.parametrize('radiation', ['O', 'Non', ''])
+def test_clean_only_keeps_radiation_n(tmp_path, radiation):
+    # What a dropped row holds elsewhere cannot stop the run.
+    _, cleaned, candidates, rejects = run_clean(
+        tmp_path, BOURSIER, OTHER | {'Radiation': radiation, 'Civilité': 'Dr'})
 
     assert cleaned['nom'].tolist() == candidates['beneficiaire_nom'].tolist() == ['VORNIDEL']
-    assert rejects[['ligne', 'motif', 'INE']].values.tolist() == [['3', 'sans-email', '999990002YY']]
-    assert stats['ecartes (sans-email)'] == 1
+    assert rejects[['ligne', 'motif', 'Radiation']].values.tolist() == [
+        ['3', 'radiation-autre-que-N', radiation]]
+
+
+def test_clean_stops_when_no_radiation_is_n(tmp_path):
+    with pytest.raises(pipeline.ExportError, match=r"« Radiation » = N, valeurs lues : \{'Non': 2\}"):
+        run_clean(tmp_path, BOURSIER | {'Radiation': 'Non'}, OTHER | {'Radiation': 'Non'})
+
+
+def test_clean_drops_a_boursier_without_a_birthdate(tmp_path):
+    _, cleaned, _, rejects = run_clean(tmp_path, BOURSIER, OTHER | {'Date de naissance': ''})
+
+    assert cleaned['nom'].tolist() == ['VORNIDEL']
+    assert rejects[['ligne', 'motif']].values.tolist() == [['3', 'champ vide : Date de naissance']]
+
+
+def test_clean_keeps_boursiers_born_up_to_the_end_of_2010(tmp_path):
+    _, cleaned, _, rejects = run_clean(
+        tmp_path, BOURSIER | {'Date de naissance': '31/12/2010'},
+        OTHER | {'Date de naissance': '01/01/2011'})
+
+    assert cleaned['nom'].tolist() == ['VORNIDEL']
+    assert rejects[['ligne', 'motif']].values.tolist() == [['3', 'ne-apres-le-31-12-2010']]
+
+
+def test_clean_delivers_the_first_prenom_only(tmp_path):
+    stats, cleaned, candidates, _ = run_clean(
+        tmp_path, BOURSIER | {'Prénom': 'Kalisse Maud', 'Deuxième prénom': 'Maud'}, OTHER)
+
+    assert cleaned['prenom'].tolist() == candidates['beneficiaire_prenom'].tolist() == ['KALISSE', 'ULTAN']
+    assert json.loads(cleaned.loc[0, 'allocataire'])['prenom'] == 'KALISSE'
+    assert stats['retenus_reduits_au_premier_prenom'] == 1
+
+
+@pytest.mark.parametrize('email', ['', '   '])
+def test_clean_keeps_boursiers_without_an_email(tmp_path, email):
+    stats, cleaned, candidates, rejects = run_clean(
+        tmp_path, BOURSIER | {'Email': email}, OTHER | {'Email': email})
+
+    assert cleaned['nom'].tolist() == candidates['beneficiaire_nom'].tolist() == ['VORNIDEL', 'TRAMBOZI']
+    assert 'courriel' not in json.loads(cleaned.loc[0, 'allocataire'])
+    assert rejects.empty
+    assert (stats['retenus_sans_email'], stats['retenus_email_sans_arobase']) == (2, 0)
 
 
 def test_clean_keeps_the_row_with_an_email_when_the_boursier_has_two(tmp_path):
-    _, cleaned, _, rejects = run_clean(tmp_path, BOURSIER | {'Email': ''}, BOURSIER)
+    _, cleaned, _, rejects = run_clean(tmp_path, BOURSIER | {'Email': ''}, OTHER, BOURSIER)
 
-    assert cleaned['allocataire-courriel'].tolist() == ['kalisse.vornidel@example.org']
-    assert rejects[['ligne', 'motif']].values.tolist() == [['2', 'sans-email']]
+    assert cleaned['allocataire-courriel'].tolist() == [
+        'ultan.trambozi@example.org', 'kalisse.vornidel@example.org']
+    assert rejects[['ligne', 'motif']].values.tolist() == [['2', 'doublon-ine']]
 
 
 def test_clean_names_why_each_row_was_dropped(tmp_path):
@@ -212,7 +266,7 @@ def test_clean_leaves_boursiers_without_an_ine_apart(tmp_path):
 
 def test_clean_stops_when_nobody_is_left(tmp_path):
     with pytest.raises(pipeline.ExportError, match='aucune ligne exploitable sur 1'):
-        run_clean(tmp_path, BOURSIER | {'Email': ''})
+        run_clean(tmp_path, BOURSIER | {'Date de naissance': '01/01/2011'})
 
 
 # --- codes ------------------------------------------------------------------------
@@ -263,7 +317,7 @@ def test_codes_draws_one_new_code_per_unknown_boursier(run_codes):
     assert sorted(tracked) == sorted(['26-AAAA-AAAA', *coded['id_psp']])
     assert coded['exercice_id'].tolist() == ['5', '5']
     assert known.empty and to_review.empty
-    assert stats['codes_generes'] == 2
+    assert (stats['codes_generes'], stats['codes_sans_email']) == (2, 0)
 
 
 def test_codes_sets_aside_who_the_sql_matched(run_codes):
@@ -285,6 +339,8 @@ def test_codes_never_codes_an_inconclusive_boursier(run_codes):
 
 @pytest.mark.parametrize('motif, lamp_row', [
     ('identite', ['26-CCCC-CCCC', 'Vornidel', 'Kalisse', '2003-05-14 04:00:00', 'F', 'cnous', '999999999AA', '']),
+    ('identite', ['26-CCCC-CCCC', 'VORNIDEL', 'KALISSE MAUD', '2003-05-14 04:00:00', 'F', 'cnous',
+                  '999999999AA', '']),
     ('courriel', ['26-CCCC-CCCC', 'AUTRE', 'NOM', '2000-01-01 04:00:00', 'F', 'cnous', '',
                   'kalisse.vornidel@example.org']),
 ])

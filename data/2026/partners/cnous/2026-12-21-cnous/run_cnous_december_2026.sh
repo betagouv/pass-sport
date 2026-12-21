@@ -233,7 +233,8 @@ log "étape 4/8 — tri et codes -> $OUTPUT_CSV"
 if (( DRY_RUN )); then rm -f "$codes_memory"; fi
 
 nb_codes="$(rows "$OUTPUT_CSV")"
-log "$nb_codes code(s) tiré(s)"
+nb_emails="$(grep -c '""courriel""' "$OUTPUT_CSV" || true)"
+log "$nb_codes code(s) tiré(s), dont $nb_emails avec un email"
 if (( nb_codes == 0 )); then
   log "=== rien à déposer"
   exit 0
@@ -263,11 +264,15 @@ link_mobility_command=(
 )
 link_mobility_replay="$(printf '%q ' "${link_mobility_command[@]}")"
 
-# The notebook only ever drops rows: as many lines as codes means every code is there.
+# The notebook drops the rows without an email: one line for each of the others is all of them.
 write_link_mobility_csv() {
+  if (( nb_emails == 0 )); then
+    log "aucun email parmi les codes : pas de CSV Link Mobility"
+    return 0
+  fi
   "${link_mobility_command[@]}" || return 1
-  [[ "$(rows "$INDIRECTS_CSV")" == 0 && "$(rows "$LINK_MOBILITY_CSV")" == "$nb_codes" ]] \
-    || { log "$(rows "$LINK_MOBILITY_CSV") ligne(s) directe(s) et $(rows "$INDIRECTS_CSV") indirecte(s) pour $nb_codes code(s)"; return 1; }
+  [[ "$(rows "$INDIRECTS_CSV")" == 0 && "$(rows "$LINK_MOBILITY_CSV")" == "$nb_emails" ]] \
+    || { log "$(rows "$LINK_MOBILITY_CSV") ligne(s) directe(s) et $(rows "$INDIRECTS_CSV") indirecte(s) pour $nb_emails email(s)"; return 1; }
 }
 
 if (( DRY_RUN )); then
@@ -331,4 +336,6 @@ write_link_mobility_csv \
   || die "CSV Link Mobility incorrect, ne pas le transmettre ; production et lamp01 sont à jour, ne pas relancer ce script — corriger, puis : $link_mobility_replay"
 
 log "=== $nb_codes code(s) en production ($nom_depose) et dans lamp01"
-log "=== à transmettre à Link Mobility : $LINK_MOBILITY_CSV"
+if (( nb_emails > 0 )); then
+  log "=== à transmettre à Link Mobility : $LINK_MOBILITY_CSV ($nb_emails boursier(s))"
+fi
