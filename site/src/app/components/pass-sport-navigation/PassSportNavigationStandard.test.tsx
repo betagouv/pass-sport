@@ -66,11 +66,11 @@ describe('PassSportNavigation notice', () => {
     expect(link).toHaveAttribute('target', '_blank');
   });
 
-  it('announces the open campaign until then', () => {
+  it('announces the service is unavailable until then', () => {
     const { container } = render(<PassSportNavigation closed={false} />);
 
     expect(container.querySelector('.fr-notice')).toHaveTextContent(
-      'La campagne pass Sport 2026-2027 est ouverte jusqu’au 31 décembre 2026.',
+      'Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée.',
     );
     expect(screen.queryByRole('link', { name: 'le Compte Asso' })).not.toBeInTheDocument();
   });

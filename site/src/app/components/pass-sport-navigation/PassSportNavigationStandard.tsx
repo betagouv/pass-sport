@@ -169,7 +169,7 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
       ) : (
         <Notice
           severity="info"
-          title="La campagne pass Sport 2026-2027 est ouverte jusqu’au 31 décembre 2026."
+          title="Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée."
         />
       )}
     </div>
