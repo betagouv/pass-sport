@@ -69,14 +69,6 @@ export default function Page() {
                 },
               },
             ]}
-            knowMore={
-              campaignOver
-                ? undefined
-                : {
-                    title: 'À savoir',
-                    description: `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au ${codesDeadline}.`,
-                  }
-            }
           />
         </section>
 

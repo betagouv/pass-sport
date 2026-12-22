@@ -16,7 +16,9 @@ describe('Structures sportives', () => {
 
     const { container } = render(<Page />);
 
-    expect(container).toHaveTextContent("sur votre Compte Asso jusqu'au 31 décembre 2026.");
+    // The codes section, then twice in the refund section.
+    expect(container.textContent?.match(/jusqu'au 31 décembre 2026/g)).toHaveLength(3);
+    expect(screen.queryByText('À savoir')).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent('31 janvier 2027');
     expect(screen.getByRole('button', { name: CODE_NOT_RECEIVED })).toBeInTheDocument();
   });
@@ -27,7 +29,6 @@ describe('Structures sportives', () => {
 
     const { container } = render(<Page />);
 
-    // The codes section, then twice in the refund section.
     expect(container.textContent?.match(/jusqu'au 31 janvier 2027/g)).toHaveLength(3);
     expect(screen.queryByText('À savoir')).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("jusqu'au 31 décembre 2026");
