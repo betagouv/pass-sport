@@ -13,6 +13,7 @@ from utils.data_utils import (
     normalize_country_label,
     pad_insee_or_postal_codes,
     shift_dates_by_hours,
+    unaccent,
 )
 
 
@@ -168,3 +169,8 @@ def test_build_country_cog_lookup_can_map_to_the_iso_code():
     assert lookup['REPUBLIQUE FRANCAISE'] == 'FR'
     # a territory without an ISO code is left out rather than mapped to ''
     assert 'DEPENDANCES DE LA COURONNE BRITANNIQUE' not in lookup.index
+
+
+def test_unaccent_strips_diacritics_spells_ligatures_out_and_keeps_case():
+    assert unaccent('Élodie Cœur-Brûlé ÆSTRAß ç') == 'Elodie Coeur-Brule AESTRAss c'
+    assert unaccent('') == ''

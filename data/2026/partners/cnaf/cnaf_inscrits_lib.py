@@ -17,7 +17,12 @@ may be the other parent than the one who FranceConnected: the conjoint the CAF n
 quotient_familial answer is tried as a second allocataire persona, as the FranceConnect
 pipeline's own matching does. Both kinds end up in the same output, alike.
 
-format_output pads CODORG to 3 digits. framed_csv writes the export as the CNAF takes it, between
+The exported allocataire columns are the responsable du dossier of the household, whatever row
+matched: responsables_dossier picks one per matricule in the raw files (a non-AAH row first, then
+the first file), and reassocier_responsable writes it on every row. An AAH beneficiary is the adult
+itself, copied from its own row's allocataire columns into the child ones beforehand.
+
+format_output pads CODORG to 3 digits and strips accents. framed_csv writes the export as the CNAF takes it, between
 a PASSPORT line and a FIN line, and read_framed_csv reads it back.
 
 allocate_sample and sample_output draw the sample of the export sent to the CNAF, by
@@ -46,7 +51,7 @@ import clean_cnaf_lib as cnaf  # noqa: E402
 import clean_fc_lib  # noqa: E402
 import cnaf_matricule_fc_lca_matching as fc  # noqa: E402
 import partners_lib as partners  # noqa: E402
-from utils.data_utils import unaccent_and_upper  # noqa: E402
+from utils.data_utils import unaccent, unaccent_and_upper  # noqa: E402
 
 INSCRITS_ORGANISME = 'CAF'
 
@@ -70,6 +75,13 @@ OUTPUT_COLUMNS = [
     'CODORG', 'MATRICULE', 'RESPDOS', 'NOMNAIDOS', 'PRENOMDOS', 'DTNAIDOS', 'SEXDOS',
     'NOM_BENEF', 'PRENOMENF', 'DTNAIENF', 'SEXENF',
 ]
+
+# The household's responsable du dossier, written on each of its rows.
+RESPONSABLE_COLUMNS = ['RESPDOS', 'NOMNAIDOS', 'PRENOMDOS', 'DTNAIDOS', 'SEXDOS']
+
+# On an AAH row the beneficiary is the allocataire of that row: its child columns get these.
+AAH_BENEFICIAIRE_COLUMNS = {'RESPDOS': 'NOMENF', 'PRENOMDOS': 'PRENOMENF', 'DTNAIDOS': 'DTNAIENF',
+                            'SEXDOS': 'SEXENF'}
 
 # The raw files drop CODORG's leading zero ('41'), the CNAF wants it back ('041').
 CODORG_LENGTH = 3
@@ -380,13 +392,72 @@ def via_conjoint_report(df_inscrits: pd.DataFrame, df_matched: pd.DataFrame) -> 
             [VIA_CONJOINT_COLUMNS])
 
 
+def responsables_dossier(df_first: pd.DataFrame, df_aeeh: pd.DataFrame) -> pd.DataFrame:
+    """The responsable du dossier of each household of both raw files: RESPONSABLE_COLUMNS,
+    indexed by the zero-padded matricule.
+
+    A non-AAH row is preferred, its allocataire being the household's: an AAH row's is the adult
+    receiving the AAH, maybe the conjoint. The first file breaks a tie, then the file's order.
+    """
+    df = pd.concat([
+        df_first[RAW_COLUMNS].assign(fichier=1),
+        align_aeeh_export(df_aeeh).assign(fichier=2),
+    ], ignore_index=True)
+    df[RAW_COLUMNS] = df[RAW_COLUMNS].fillna('')
+    df = df.assign(cle_matricule=fc.pad_matricules(df['MATRICULE'].str.strip()),
+                   aah=df['ORIGINESELECTION'] == 'AAH')
+    return (df[df['cle_matricule'] != '']
+            .sort_values(['aah', 'fichier'], kind='stable')
+            .drop_duplicates(subset='cle_matricule')
+            .set_index('cle_matricule')[RESPONSABLE_COLUMNS])
+
+
+def reassocier_responsable(df_matched: pd.DataFrame,
+                           df_responsables: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """df_matched with the responsable du dossier of its household on every row.
+
+    An AAH row first gets its own allocataire, the beneficiary, in its child columns
+    (AAH_BENEFICIAIRE_COLUMNS); an empty allocataire value leaves the child one as it is, since
+    the CNAF fills the allocataire's birth details on ARS-origin rows only. Then RESPONSABLE_COLUMNS
+    get responsables_dossier's block for the row's matricule.
+
+    Returns (df, counts): the AAH rows completed and the rows whose block changed.
+    """
+    df = df_matched.reset_index(drop=True).copy()
+    df[RAW_COLUMNS] = df[RAW_COLUMNS].fillna('')
+    aah = df['ORIGINESELECTION'] == 'AAH'
+    for dos, enf in AAH_BENEFICIAIRE_COLUMNS.items():
+        filled = aah & (df[dos] != '')
+        df.loc[filled, enf] = df.loc[filled, dos]
+
+    matricules = fc.pad_matricules(df['MATRICULE'].str.strip())
+    missing = ~matricules.isin(df_responsables.index)
+    assert not missing.any(), f"{missing.sum()} matched row(s) without a responsable du dossier"
+
+    block = df_responsables.loc[matricules, RESPONSABLE_COLUMNS].set_axis(df.index)
+    changed = (df[RESPONSABLE_COLUMNS] != block).any(axis=1)
+    df[RESPONSABLE_COLUMNS] = block
+    return df, {'aah_completees': int(aah.sum()), 'responsables_changes': int(changed.sum())}
+
+
+def unaccent_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Every value of df without accents (utils.data_utils.unaccent), as the CNAF wants them."""
+    return df.apply(lambda column: column.map(lambda value: unaccent(value) if isinstance(value, str) else value))
+
+
+def non_ascii_values(df: pd.DataFrame) -> list:
+    """The distinct values of df holding a non-ASCII character, which unaccent could not fold."""
+    return sorted({value for column in df.columns for value in df[column]
+                   if isinstance(value, str) and not value.isascii()})
+
+
 def format_output(df_matched: pd.DataFrame, columns: list = OUTPUT_COLUMNS) -> pd.DataFrame:
     """columns, with no duplicate rows, sorted by caisse.
 
-    CODORG is zero-padded to CODORG_LENGTH digits and sorted as a number, so '021' comes before
-    '143'.
+    Accents are stripped (unaccent_columns). CODORG is zero-padded to CODORG_LENGTH digits and
+    sorted as a number, so '021' comes before '143'.
     """
-    df = df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns]
+    df = unaccent_columns(df_matched.rename(columns={'NOMENF': 'NOM_BENEF'})[columns])
     df = df.assign(CODORG=df['CODORG'].str.zfill(CODORG_LENGTH)).drop_duplicates()
     return (df.assign(_codorg=pd.to_numeric(df['CODORG'], errors='coerce'))
               .sort_values(['_codorg', 'CODORG', 'MATRICULE', 'NOM_BENEF', 'PRENOMENF'],
