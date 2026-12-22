@@ -58,7 +58,7 @@ describe('PassSportNavigation notice', () => {
     const { container } = render(<PassSportNavigation closed={closed} />);
 
     expect(container.querySelector('.fr-notice')).toHaveTextContent(
-      "Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée. Les structures sportives peuvent enregistrer les codes pass Sport sur Le Compte Asso jusqu'au 31 janvier 2027.",
+      "Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée. À noter que les structures sportives pourront enregistrer les codes pass Sport sur Le Compte Asso jusqu'au 31 janvier 2027.",
     );
 
     const link = screen.getByRole('link', { name: 'Le Compte Asso' });

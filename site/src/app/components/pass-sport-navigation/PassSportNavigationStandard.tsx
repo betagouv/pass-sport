@@ -152,8 +152,8 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
         title={
           <>
             Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser
-            pour la gêne occasionnée. Les structures sportives peuvent enregistrer les codes pass
-            Sport sur{' '}
+            pour la gêne occasionnée. À noter que les structures sportives pourront enregistrer les
+            codes pass Sport sur{' '}
             <Link
               href="https://associations.gouv.fr/le-compte-asso"
               target="_blank"
