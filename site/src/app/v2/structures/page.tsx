@@ -14,7 +14,7 @@ import { FAQ_PAGE_QUERY_PARAMS } from '@/app/constants/search-query-params';
 import { DISPLAY_TYPE } from '@/app/constants/display-type';
 import { DownloadLink } from '@/app/components/download-link/DownloadLink';
 import { AccordionsKitCommunication } from '@/app/v2/structures/components/AccordionsKitCommunication';
-import { isPasSportClosed } from '@/utils/closure';
+import { isCampaignOver } from '@/utils/closure';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -23,8 +23,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function Page() {
-  const closed = isPasSportClosed();
-  const codesDeadline = closed ? '31 janvier 2027' : '31 décembre 2026';
+  // Structures register their codes on Le Compte Asso: closing the site early changes nothing here.
+  const campaignOver = isCampaignOver();
+  const codesDeadline = campaignOver ? '31 janvier 2027' : '31 décembre 2026';
 
   return (
     <main className={styles['container']} tabIndex={-1} id={SKIP_LINKS_ID.mainContent} role="main">
@@ -68,14 +69,6 @@ export default function Page() {
                 },
               },
             ]}
-            knowMore={
-              closed
-                ? undefined
-                : {
-                    title: 'À savoir',
-                    description: `Vous pouvez enregistrer les codes pass Sport sur votre Compte Asso jusqu'au ${codesDeadline}.`,
-                  }
-            }
           />
         </section>
 
@@ -269,7 +262,7 @@ export default function Page() {
 
         <section id={STRUCTURE_PAGE_ANCHORS.FAQ} className={styles['faq-section']}>
           <h2 className="fr-mb-2w">Une question ?</h2>
-          <AccordionsFaq closed={closed} />
+          <AccordionsFaq closed={campaignOver} />
 
           <p className="fr-mt-4w">
             <Link

@@ -147,31 +147,25 @@ export default function PassSportNavigation({ pocUserName, pocUserEmail, closed 
           text: item.text,
         }))}
       />
-      {closed ? (
-        <Notice
-          severity="info"
-          title={
-            <>
-              La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026. Néanmoins, les
-              structures sportives peuvent enregistrer les codes pass Sport sur{' '}
-              <Link
-                href="https://associations.gouv.fr/le-compte-asso"
-                target="_blank"
-                rel="noopener external"
-                title="le Compte Asso - nouvelle fenêtre"
-              >
-                le Compte Asso
-              </Link>{' '}
-              jusqu&apos;au 31 janvier 2027.
-            </>
-          }
-        />
-      ) : (
-        <Notice
-          severity="info"
-          title="Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée."
-        />
-      )}
+      <Notice
+        severity="info"
+        title={
+          <>
+            Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser
+            pour la gêne occasionnée. Les structures sportives peuvent enregistrer les codes pass
+            Sport sur{' '}
+            <Link
+              href="https://associations.gouv.fr/le-compte-asso"
+              target="_blank"
+              rel="noopener external"
+              title="Le Compte Asso - nouvelle fenêtre"
+            >
+              Le Compte Asso
+            </Link>{' '}
+            jusqu&apos;au 31 janvier 2027.
+          </>
+        }
+      />
     </div>
   );
 }

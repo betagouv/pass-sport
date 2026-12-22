@@ -16,7 +16,7 @@ import {
 import { DISPLAY_TYPE } from '@/app/constants/display-type';
 import { AccordionsFaq } from '@/app/v2/jeunes-et-parents/components/AccordionsFaq';
 import GuidingBlock from '@/app/components/guided-block/GuidingBlock';
-import { isPasSportClosed } from '@/utils/closure';
+import { isCampaignOver, isPasSportClosed } from '@/utils/closure';
 
 const BENEF_FAQ_PATH = `/v2/une-question?${FAQ_PAGE_QUERY_PARAMS.displayType}=${DISPLAY_TYPE.BENEF}`;
 
@@ -28,6 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function Page() {
   const closed = isPasSportClosed();
+  const campaignOver = isCampaignOver();
 
   return (
     <main className={styles['container']} tabIndex={-1} id={SKIP_LINKS_ID.mainContent} role="main">
@@ -46,7 +47,7 @@ export default function Page() {
                   href: `#${JEUNES_PARENTS_PAGE_ANCHORS.FIND_CLUB}`,
                 },
               },
-              ...(closed
+              ...(campaignOver
                 ? []
                 : [
                     {
@@ -123,9 +124,9 @@ export default function Page() {
           className={styles['receive-code-section']}
         >
           <h2 className="fr-h1 fr-mb-0">
-            {closed ? 'Retrouvez votre code' : 'Recevez votre pass Sport'}
+            {campaignOver ? 'Retrouvez votre code' : 'Recevez votre pass Sport'}
           </h2>
-          {closed ? (
+          {campaignOver ? (
             <p>
               La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026. Il n&apos;est
               désormais plus possible de demander un code pass Sport.
@@ -154,7 +155,7 @@ export default function Page() {
                 gratuitement dans vos démarches en ligne par une structure France Services ou vous
                 rapprocher du Centre communal d&apos;action sociale (CCAS) de votre mairie.
               </p>
-              <ObtainCodeButton />
+              {!closed && <ObtainCodeButton />}
             </div>
           )}
         </section>
@@ -172,7 +173,7 @@ export default function Page() {
           <div className={styles['activate-code-section__description']}>
             <h2 className="fr-h1">Utilisez votre code</h2>
 
-            {closed ? (
+            {campaignOver ? (
               <>
                 <p>
                   Le pass Sport prend la forme d&apos;un code composé de 10 caractères
@@ -217,7 +218,7 @@ export default function Page() {
 
         <section id={JEUNES_PARENTS_PAGE_ANCHORS.FAQ} className={styles['faq-section']}>
           <h2 className="fr-mb-2w">Une question ?</h2>
-          {closed ? (
+          {campaignOver ? (
             <>
               <p className="fr-mb-2w">
                 La campagne pass Sport 2026 est terminée. Vous pouvez consulter{' '}
