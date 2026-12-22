@@ -7,9 +7,13 @@ const CODE_NOT_RECEIVED = 'Un jeune n’a pas encore reçu son code pass Sport. 
 describe('Structures sportives', () => {
   afterEach(() => {
     process.env.PASS_SPORT_IS_CLOSED = 'no';
+    jest.useRealTimers();
   });
 
-  it('asks for the codes by the end of the campaign while it is open', () => {
+  it.each(['no', 'yes'])('asks for the codes by the end of the campaign, closed: %s', (closed) => {
+    jest.useFakeTimers({ now: new Date('2026-12-22T12:00:00+01:00') });
+    process.env.PASS_SPORT_IS_CLOSED = closed;
+
     const { container } = render(<Page />);
 
     expect(container).toHaveTextContent("sur votre Compte Asso jusqu'au 31 décembre 2026.");
@@ -17,7 +21,8 @@ describe('Structures sportives', () => {
     expect(screen.getByRole('button', { name: CODE_NOT_RECEIVED })).toBeInTheDocument();
   });
 
-  it('gives one more month to enter the codes once closed', () => {
+  it('gives one more month to enter the codes once the campaign is over', () => {
+    jest.useFakeTimers({ now: new Date('2027-01-01T12:00:00+01:00') });
     process.env.PASS_SPORT_IS_CLOSED = 'yes';
 
     const { container } = render(<Page />);

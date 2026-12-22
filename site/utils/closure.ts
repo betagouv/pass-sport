@@ -12,3 +12,8 @@ export const isPasSportClosed = (now: Date = new Date()): boolean => {
 
   return now >= CLOSED_AT;
 };
+
+// Closed because the campaign ended, as opposed to closed ahead of the date with "yes".
+// Only then may a wording say that the campaign is over.
+export const isCampaignOver = (now: Date = new Date()): boolean =>
+  isPasSportClosed(now) && now >= CLOSED_AT;

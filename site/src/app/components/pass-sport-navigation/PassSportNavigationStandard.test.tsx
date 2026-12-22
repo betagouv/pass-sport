@@ -54,24 +54,15 @@ describe('PassSportNavigation quick access', () => {
 describe('PassSportNavigation notice', () => {
   beforeEach(() => hasUsedTheTest(false));
 
-  it('tells structures they can still register codes once closed', () => {
-    const { container } = render(<PassSportNavigation closed />);
+  it.each([true, false])('is the same whether the site is closed or not, closed: %s', (closed) => {
+    const { container } = render(<PassSportNavigation closed={closed} />);
 
     expect(container.querySelector('.fr-notice')).toHaveTextContent(
-      "La campagne pass Sport 2026 est terminée depuis le 31 décembre 2026. Néanmoins, les structures sportives peuvent enregistrer les codes pass Sport sur le Compte Asso jusqu'au 31 janvier 2027.",
+      "Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée. Les structures sportives peuvent enregistrer les codes pass Sport sur Le Compte Asso jusqu'au 31 janvier 2027.",
     );
 
-    const link = screen.getByRole('link', { name: 'le Compte Asso' });
+    const link = screen.getByRole('link', { name: 'Le Compte Asso' });
     expect(link).toHaveAttribute('href', 'https://associations.gouv.fr/le-compte-asso');
     expect(link).toHaveAttribute('target', '_blank');
-  });
-
-  it('announces the service is unavailable until then', () => {
-    const { container } = render(<PassSportNavigation closed={false} />);
-
-    expect(container.querySelector('.fr-notice')).toHaveTextContent(
-      'Le service pass Sport est momentanément indisponible. Nous vous prions de nous excuser pour la gêne occasionnée.',
-    );
-    expect(screen.queryByRole('link', { name: 'le Compte Asso' })).not.toBeInTheDocument();
   });
 });
