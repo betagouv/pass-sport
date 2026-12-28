@@ -44,7 +44,7 @@
     "@types/node": "^26.6.12",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "^0.31.11",
-    "testcontainers": "^12.2.2",
+    "testcontainers": "^12.2.3",
     "tsc-alias": "^1.9.12",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
