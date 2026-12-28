@@ -198,8 +198,8 @@ importers:
         specifier: ^12.2.2
         version: 12.2.2
       '@testcontainers/redis':
-        specifier: ^12.2.1
-        version: 12.2.1
+        specifier: ^12.2.3
+        version: 12.2.3
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -720,8 +720,8 @@ packages:
   '@testcontainers/postgresql@12.2.2':
     resolution: {integrity: sha512-ePhFeUswU6aHJ1HETznfnVKuR0KYtGkMfqE1DTltgSt21WokXFby/I+c7g/fPXSE9sfxfE+GtyoUeohejpVcSA==}
 
-  '@testcontainers/redis@12.2.1':
-    resolution: {integrity: sha512-pF/HAs0LEsSfuQv++Wyp36S9cFNo8vfweddUOJQl/+wuAW1ThlupJLQv7L4PKkpqYGq+epRuaKhPrNKKnmbU3g==}
+  '@testcontainers/redis@12.2.3':
+    resolution: {integrity: sha512-B1QGXI+8OdgHUmmUrG0ukBzrhsPF/1bsho5zMV+BJC56sjToGZBGwGoCCCi1Ag64CbPmMOmACbdHYc/Ua+DwIA==}
 
   '@tybys/wasm-util@0.10.4':
     resolution: {integrity: sha512-W3c4gRigFS0T/Ma4qIYF3GDAc5AQdHb1yL5znJT1Zv1YaD9Kitx656wBjvr19qbiosmZT8lWDM5BEMynUqX65A==}
@@ -959,6 +959,14 @@ packages:
       react-native-b4a:
         optional: true
 
+  b4a@1.9.1:
+    resolution: {integrity: sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg==}
+    peerDependencies:
+      react-native-b4a: '*'
+    peerDependenciesMeta:
+      react-native-b4a:
+        optional: true
+
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
 
@@ -968,6 +976,15 @@ packages:
       bare-abort-controller: '*'
     peerDependenciesMeta:
       bare-abort-controller:
+        optional: true
+
+  bare-fs@4.10.0:
+    resolution: {integrity: sha512-ETg4YPgkd8qKr3cgtcMMTgz0+Fk2szCuRpCnyKSfHKx8KsRwJrwMBNXkq80OU6o80O4o9iFe7+TYsAhB3UlaVw==}
+    engines: {bare: '>=1.28.0'}
+    peerDependencies:
+      bare-buffer: '*'
+    peerDependenciesMeta:
+      bare-buffer:
         optional: true
 
   bare-fs@4.7.4:
@@ -1816,6 +1833,9 @@ packages:
   streamx@2.28.0:
     resolution: {integrity: sha512-1Yowhzjf0ivGMrTIkY9hav5TxobO9qIVqUE41fiCGMGgc3CLlf4MY+9AHmZqBWgDTue0fY9zWjYFVyf6Diuobw==}
 
+  streamx@2.28.1:
+    resolution: {integrity: sha512-zEzXb0s5Cds7tqMH6rhZ05lcJydCWiQPEwiNngVqzsxCc962vLY4Uw+mW7od8kDH258k2Uz/JrOkdIAAhSh9VA==}
+
   string-width@4.2.3:
     resolution: {integrity: sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==}
     engines: {node: '>=8'}
@@ -1844,6 +1864,9 @@ packages:
   tar-fs@3.1.3:
     resolution: {integrity: sha512-/hU4AXnIdZu+Gvl1pk0oI5f5HxWsCJRtY2aFaJdk9VvyL48DWU6iU5WAIPG+wIi1YvWA6eTJvIviP/tMAZZNwQ==}
 
+  tar-fs@3.1.4:
+    resolution: {integrity: sha512-S0lrlrJkynj6otwBGsd+1YHWvbgac42+LeHavSzgokehNdiRg1D4eGFDi1cceiG1fQlSTnnss+agdRQl5Bb1DA==}
+
   tar-stream@2.2.0:
     resolution: {integrity: sha512-ujeqbceABgwMZxEJnk2HDY2DlnUZ+9oEcb1KzTVfYHio0UE6dG71n60d8D2I4qNvleWrrXpmjpt7vZeF1LnMZQ==}
     engines: {node: '>=6'}
@@ -1851,11 +1874,18 @@ packages:
   tar-stream@3.2.0:
     resolution: {integrity: sha512-ojzvCvVaNp6aOTFmG7jaRD0meowIAuPc3cMMhSgKiVWws1GyHbGd/xvnyuRKcKlMpt3qvxx6r0hreCNITP9hIg==}
 
+  tar-stream@3.3.0:
+    resolution: {integrity: sha512-rQZZfW2Q4YDCFJyP8KFDG+gfMzcOHaMYq0gb9jzH2gsK0P5qXVpu+UoKE1qaZcs3/R6QVkJr2228nlZoM1V5PA==}
+
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
 
   testcontainers@12.2.2:
     resolution: {integrity: sha512-ndmRB+wQnCd7YkelXoUtLVUFUQ3CrbIPmldSWzY8p1pXy09lBC/Hm99RYRCL2brHve/xNWCJX35173peMj5LUg==}
+    engines: {node: '>= 22.22'}
+
+  testcontainers@12.2.3:
+    resolution: {integrity: sha512-Ajh9tYyO7NAV8b56YawJp5O8xW9YQ34oPyhe1z5IkR4XbWalwDB6MzjGyDNsGnk2cywDOp4VTES0WLjCZ1RA9w==}
     engines: {node: '>= 22.22'}
 
   text-decoder@1.2.7:
@@ -1913,6 +1943,10 @@ packages:
 
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
+    engines: {node: '>=22.19.0'}
+
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   util-deprecate@1.0.2:
@@ -2417,9 +2451,9 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@testcontainers/redis@12.2.1':
+  '@testcontainers/redis@12.2.3':
     dependencies:
-      testcontainers: 12.2.2
+      testcontainers: 12.2.3
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -2627,9 +2661,21 @@ snapshots:
 
   b4a@1.8.1: {}
 
+  b4a@1.9.1: {}
+
   balanced-match@1.0.2: {}
 
   bare-events@2.9.1: {}
+
+  bare-fs@4.10.0:
+    dependencies:
+      bare-events: 2.9.1
+      bare-path: 3.1.1
+      bare-stream: 2.13.3(bare-events@2.9.1)
+      bare-url: 2.4.5
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - react-native-b4a
 
   bare-fs@4.7.4:
     dependencies:
@@ -3388,6 +3434,15 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
 
+  streamx@2.28.1:
+    dependencies:
+      events-universal: 1.0.1
+      fast-fifo: 1.3.2
+      text-decoder: 1.2.7
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - react-native-b4a
+
   string-width@4.2.3:
     dependencies:
       emoji-regex: 8.0.0
@@ -3435,6 +3490,18 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
+  tar-fs@3.1.4:
+    dependencies:
+      pump: 3.0.4
+      tar-stream: 3.3.0
+    optionalDependencies:
+      bare-fs: 4.7.4
+      bare-path: 3.1.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
   tar-stream@2.2.0:
     dependencies:
       bl: 4.1.0
@@ -3449,6 +3516,17 @@ snapshots:
       bare-fs: 4.7.4
       fast-fifo: 1.3.2
       streamx: 2.28.0
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+
+  tar-stream@3.3.0:
+    dependencies:
+      b4a: 1.9.1
+      bare-fs: 4.10.0
+      fast-fifo: 1.3.2
+      streamx: 2.28.1
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -3478,6 +3556,29 @@ snapshots:
       tar-fs: 3.1.3
       tmp: 0.2.7
       undici: 8.13.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
+  testcontainers@12.2.3:
+    dependencies:
+      '@balena/dockerignore': 1.0.2
+      '@types/dockerode': 4.0.2
+      async-lock: 1.5.0
+      byline: 5.0.0
+      debug: 4.4.3
+      docker-compose: 1.5.0
+      dockerode: 5.0.1
+      get-port: 5.1.1
+      proper-lockfile: 4.1.2
+      properties-reader: 3.0.1
+      ssh2: 1.17.0
+      tar-fs: 3.1.4
+      tar-stream: 3.3.0
+      tmp: 0.2.7
+      undici: 8.14.1
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -3555,6 +3656,8 @@ snapshots:
   undici-types@8.9.0: {}
 
   undici@8.13.1: {}
+
+  undici@8.14.1: {}
 
   util-deprecate@1.0.2: {}
 
