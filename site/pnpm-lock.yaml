@@ -202,7 +202,7 @@ importers:
         version: 4.9.0(react@19.2.8)
       '@sentry/nextjs':
         specifier: ^10.76.2
-        version: 10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+        version: 10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
       '@socialgouv/matomo-next':
         specifier: 1.9.2
         version: 1.9.2(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))
@@ -346,8 +346,8 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
       webpack:
-        specifier: ^5.113.0
-        version: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
+        specifier: ^5.114.1
+        version: 5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
 
 packages:
 
@@ -2776,8 +2776,8 @@ packages:
     resolution: {integrity: sha512-HqD3yTBfnBxIrbnM1DoD6Pcq8NECnh8d4As1Qgh0z5Gg3jRRIqijury0CL3ghu/edArpUYiYqQiDUQBIs4np3Q==}
     engines: {node: '>=10.0.0'}
 
-  enhanced-resolve@5.27.0:
-    resolution: {integrity: sha512-Do6BB2xzlcc/odFg+XEYyneAx4T/WfywO71yw9ePS2tVfRsf7JVR4mUeELadIeHzixkzbG5DpluiEFPi2WGfYQ==}
+  enhanced-resolve@5.27.3:
+    resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
     engines: {node: '>=10.13.0'}
 
   entities@6.0.1:
@@ -4039,8 +4039,8 @@ packages:
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
-  minimizer-webpack-plugin@5.14.0:
-    resolution: {integrity: sha512-PnvQXCJxhgH2ZVVO7Lj0sM6q8L1XGxnUvd8wVQIRwi8khMCLq5wg0Ngxe44bcuZL2FSN81RdVE7YHEVzTKsQDQ==}
+  minimizer-webpack-plugin@5.16.2:
+    resolution: {integrity: sha512-qmfj7mgZ5d70MBx5pzX9kFuOo2CKJl5Vsg+deZsVWtnAhNcxCEjhfVIDJlyNotDOcxFVdgaHjhAvjDG1/TuHSQ==}
     engines: {node: '>= 10.13.0'}
     peerDependencies:
       '@minify-html/node': '*'
@@ -4644,8 +4644,8 @@ packages:
   scheduler@0.27.0:
     resolution: {integrity: sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==}
 
-  schema-utils@4.8.3:
-    resolution: {integrity: sha512-qIfo3f+lRNqnMPgpXSKvUhsT3pY5U+ppmgGr4j8LanFP3W/Ze+xj8DY/dPb5qVu3m6qFIMyMWKVRLNKxrNhxWg==}
+  schema-utils@4.8.7:
+    resolution: {integrity: sha512-TL0+BLZQMYoG5cSl7jn7SnQKYXMZPrffVBvvQHI47awo/mYo708xdEepGvK6LZ+Y1in9lo7EfcrO7R//OQifZQ==}
     engines: {node: '>= 10.13.0'}
     hasBin: true
     peerDependencies:
@@ -4896,8 +4896,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tapable@2.3.4:
-    resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
+  tapable@2.3.6:
+    resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
   terser@5.51.4:
@@ -5131,12 +5131,12 @@ packages:
     resolution: {integrity: sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g==}
     engines: {node: '>=12'}
 
-  webpack-sources@3.7.1:
-    resolution: {integrity: sha512-mcxs7A2LsEdwsNqQburqS4QHPR2Ca3NGplUakn6J5GPQvnVZ4oD4IM4FJcT3f8AVN2e2EsjuIVxKj4rorHvyuQ==}
+  webpack-sources@3.8.1:
+    resolution: {integrity: sha512-OjcooOB+EABwfODAWGMN+SU8RLET9q1maeasrRq1gHprkMwRV0N6xwEOrZsHyZPuNFBaY6StBn9TZUIOgXPHig==}
     engines: {node: '>=10.13.0'}
 
-  webpack@5.113.0:
-    resolution: {integrity: sha512-q54iF0LNaAAdLEt3al9qMXC2zARvcx7LVKjHp+ExjCRkGx0M8TmawGHAXykXwofWzxhNzPTAh3kLVXvNg0El4A==}
+  webpack@5.114.1:
+    resolution: {integrity: sha512-4Qn2TjFK4qojchebykPuxbCMuivN1Ohzr7TtjfsnAsILgHoLBEhEXySI5TaHItJwJMpeyzXcMr889+tRVl5TSg==}
     engines: {node: '>=10.13.0'}
     hasBin: true
     peerDependencies:
@@ -6590,7 +6590,7 @@ snapshots:
       '@sentry/replay': 10.76.2
       '@sentry/replay-canvas': 10.76.2
 
-  '@sentry/bundler-plugins@10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
+  '@sentry/bundler-plugins@10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@sentry/cli': 2.58.6(supports-color@8.1.1)
@@ -6601,7 +6601,7 @@ snapshots:
       magic-string: 0.30.21
     optionalDependencies:
       rollup: 4.63.1
-      webpack: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
+      webpack: 5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -6660,12 +6660,12 @@ snapshots:
     dependencies:
       '@sentry/core': 10.76.2
 
-  '@sentry/nextjs@10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
+  '@sentry/nextjs@10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0))(react@19.2.8)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@rollup/plugin-commonjs': 28.0.1(rollup@4.63.1)
       '@sentry/browser-utils': 10.76.2
-      '@sentry/bundler-plugins': 10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      '@sentry/bundler-plugins': 10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
       '@sentry/conventions': 0.16.0
       '@sentry/core': 10.76.2
       '@sentry/node': 10.76.2(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(supports-color@8.1.1)
@@ -6673,7 +6673,7 @@ snapshots:
       '@sentry/react': 10.76.2(react@19.2.8)
       '@sentry/server-utils': 10.76.2
       '@sentry/vercel-edge': 10.76.2
-      '@sentry/webpack-plugin': 5.4.1(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      '@sentry/webpack-plugin': 5.4.1(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
       next: 16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.109.0)
       rollup: 4.63.1
       stacktrace-parser: 0.1.11
@@ -6749,10 +6749,10 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@sentry/core': 10.76.2
 
-  '@sentry/webpack-plugin@5.4.1(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
+  '@sentry/webpack-plugin@5.4.1(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))':
     dependencies:
-      '@sentry/bundler-plugins': 10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
-      webpack: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
+      '@sentry/bundler-plugins': 10.76.2(rollup@4.63.1)(supports-color@8.1.1)(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      webpack: 5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
     transitivePeerDependencies:
       - encoding
       - rollup
@@ -7752,10 +7752,10 @@ snapshots:
 
   engine.io-parser@5.2.3: {}
 
-  enhanced-resolve@5.27.0:
+  enhanced-resolve@5.27.3:
     dependencies:
       graceful-fs: 4.2.11
-      tapable: 2.3.4
+      tapable: 2.3.6
 
   entities@6.0.1: {}
 
@@ -9532,12 +9532,12 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minimizer-webpack-plugin@5.14.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))):
+  minimizer-webpack-plugin@5.16.2(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))):
     dependencies:
       jest-worker: 27.5.1
-      schema-utils: 4.8.3(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      schema-utils: 4.8.7(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
       terser: 5.51.4
-      webpack: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
+      webpack: 5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
     optionalDependencies:
       lightningcss: 1.33.0
       postcss: 8.5.33
@@ -10187,14 +10187,14 @@ snapshots:
 
   scheduler@0.27.0: {}
 
-  schema-utils@4.8.3(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))):
+  schema-utils@4.8.7(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))):
     dependencies:
       '@types/json-schema': 7.0.15
       ajv: 8.20.0
       ajv-formats: 3.0.1
       ajv-keywords: 5.1.0(ajv@8.20.0)
     optionalDependencies:
-      webpack: 5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
+      webpack: 5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))
 
   semver@6.3.1: {}
 
@@ -10489,7 +10489,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tapable@2.3.4: {}
+  tapable@2.3.6: {}
 
   terser@5.51.4:
     dependencies:
@@ -10748,9 +10748,9 @@ snapshots:
 
   webidl-conversions@7.0.0: {}
 
-  webpack-sources@3.7.1: {}
+  webpack-sources@3.8.1: {}
 
-  webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)):
+  webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)):
     dependencies:
       '@types/estree': 1.0.9
       '@types/json-schema': 7.0.15
@@ -10759,15 +10759,15 @@ snapshots:
       '@webassemblyjs/wasm-parser': 1.14.1
       browserslist: 4.29.3
       chrome-trace-event: 1.0.4
-      enhanced-resolve: 5.27.0
+      enhanced-resolve: 5.27.3
       events: 3.3.0
       graceful-fs: 4.2.11
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.14.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
-      schema-utils: 4.8.3(webpack@5.113.0(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
-      tapable: 2.3.4
+      minimizer-webpack-plugin: 5.16.2(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11))(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      schema-utils: 4.8.7(webpack@5.114.1(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.6(@types/node@26.6.11)))
+      tapable: 2.3.6
       watchpack: 2.6.4
-      webpack-sources: 3.7.1
+      webpack-sources: 3.8.1
     transitivePeerDependencies:
       - '@minify-html/node'
       - '@napi-rs/image'
