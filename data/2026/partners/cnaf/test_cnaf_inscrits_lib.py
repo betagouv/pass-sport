@@ -162,8 +162,8 @@ def test_raw_identity_is_normalised_like_the_injected_one():
 
     assert len(df_output) == 1
     assert df_unmatched.empty
-    # the CNAF's own values are exported, not the normalised key
-    assert df_output.loc[0, 'PRENOMENF'] == 'Zéphralune '
+    # the CNAF's own values are exported, not the normalised key, only without accents
+    assert df_output.loc[0, 'PRENOMENF'] == 'Zephralune '
     assert df_output.loc[0, 'DTNAIENF'] == '03/02/2012'
 
 
@@ -265,6 +265,93 @@ def test_output_codorg_always_has_three_digits():
 
     assert df_output['CODORG'].tolist() == ['041', '143']
     assert lib.format_output(df_output.rename(columns={'NOM_BENEF': 'NOMENF'})).equals(df_output)
+
+
+def test_output_has_no_accent_in_any_column():
+    df_matched = pd.DataFrame([_child(RESPDOS='DÉVORAX', PRENOMDOS='Cœlina', nom='VORTÄPIX',
+                                      prenom='Françoz')])
+
+    df_output = lib.format_output(df_matched)
+
+    assert df_output.loc[0, ['RESPDOS', 'PRENOMDOS', 'NOM_BENEF', 'PRENOMENF']].tolist() == \
+        ['DEVORAX', 'Coelina', 'VORTAPIX', 'Francoz']
+    assert lib.non_ascii_values(df_output) == []
+
+
+def _foyer(**overrides):
+    """A responsable du dossier block, every column distinct from _child()'s."""
+    return {'RESPDOS': 'BRUNDALOX', 'NOMNAIDOS': 'BRUNDALOX', 'PRENOMDOS': 'ORBELIN',
+            'DTNAIDOS': '01/01/1982', 'SEXDOS': 'M'} | overrides
+
+
+def _responsable(df_first, df_aeeh, matricule='0099883'):
+    return lib.responsables_dossier(df_first, df_aeeh).loc[matricule].to_dict()
+
+
+def test_responsable_comes_from_a_non_aah_row_whatever_the_file():
+    aah = _child(matricule='0099883', origine='AAH')
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883') | _foyer())
+
+    assert _responsable(_first_file(aah), df_aeeh) == _foyer() | {'DTNAIDOS': '01/01/1982'}
+
+
+def test_responsable_comes_from_the_first_file_on_a_tie():
+    df_first = _first_file(_child(matricule='0099883') | _foyer())
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883'))
+
+    assert _responsable(df_first, df_aeeh) == _foyer()
+
+
+def test_household_with_only_an_aah_row_keeps_its_allocataire():
+    df_first = _first_file(_child(matricule='0099883', origine='AAH') | _foyer())
+
+    assert _responsable(df_first, _aeeh_file()) == _foyer()
+
+
+def test_children_of_one_household_get_the_same_responsable():
+    df_first = _first_file(_child(matricule='0099883') | _foyer())
+    df_aeeh = _aeeh_file(_aeeh_child(matricul='99883', prenomen='MIVALDOZ'))
+    df_inscrits = _inscrits(
+        {'beneficiaire_id': '1', 'allocataire_matricule': '0099883'},
+        {'beneficiaire_id': '2', 'allocataire_matricule': '0099883', 'prenom': 'MIVALDOZ',
+         'situation': 'AEEH'})
+    df_matched, _, _ = lib.match_inscrits(lib.select_cnaf_inscrits(df_inscrits),
+                                          lib.build_raw_candidates(df_first, df_aeeh))
+    assert df_matched['fichier'].tolist() == [1, 2]
+
+    df_matched, counts = lib.reassocier_responsable(
+        df_matched, lib.responsables_dossier(df_first, df_aeeh))
+
+    assert df_matched[lib.RESPONSABLE_COLUMNS].to_dict('records') == [_foyer(), _foyer()]
+    assert counts == {'aah_completees': 0, 'responsables_changes': 1}
+
+
+def test_aah_conjoint_moves_to_the_child_columns_under_the_households_responsable():
+    df_first = _first_file(
+        _child(matricule='0099883') | _foyer(),
+        _child(matricule='0099883', origine='AAH', nom='KLUMEDOR', prenom='TRASPELINE',
+               dtnaienf='14/07/1984', SEXENF='F'),
+    )
+    df_matched = df_first.iloc[[1]].assign(fichier=1)
+
+    df_matched, counts = lib.reassocier_responsable(
+        df_matched, lib.responsables_dossier(df_first, _aeeh_file()))
+
+    row = lib.format_output(df_matched).loc[0]
+    assert row[['NOM_BENEF', 'PRENOMENF', 'DTNAIENF', 'SEXENF']].tolist() == \
+        ['VORTAPIX', 'TRASPELINE', '14/07/1984', 'F']
+    assert row[lib.RESPONSABLE_COLUMNS].to_dict() == _foyer()
+    assert counts == {'aah_completees': 1, 'responsables_changes': 1}
+
+
+def test_aah_without_allocataire_birthdate_keeps_its_child_one():
+    df_first = _first_file(_child(origine='AAH', DTNAIDOS='', SEXDOS='', dtnaienf='14/07/1984',
+                                  SEXENF='F'))
+
+    df_matched, _ = lib.reassocier_responsable(df_first.assign(fichier=1),
+                                               lib.responsables_dossier(df_first, _aeeh_file()))
+
+    assert df_matched.loc[0, ['NOMENF', 'DTNAIENF', 'SEXENF']].tolist() == ['VORTAPIX', '14/07/1984', 'F']
 
 
 def test_padded_lca_matricule_finds_the_unpadded_aeeh_row():

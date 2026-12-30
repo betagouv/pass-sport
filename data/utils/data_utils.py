@@ -6,6 +6,15 @@ import pandas as pd
 from datetime import date, timedelta
 from .constants import ISO_TO_COUNTRY
 
+LIGATURES = str.maketrans({'Œ': 'OE', 'œ': 'oe', 'Æ': 'AE', 'æ': 'ae', 'ß': 'ss', 'ẞ': 'SS'})
+
+
+def unaccent(text: str) -> str:
+    """text without its diacritics, ligatures spelled out, case kept: 'Cœur Élodie' -> 'Coeur Elodie'."""
+    text = unicodedata.normalize('NFKD', text.translate(LIGATURES))
+    return ''.join(char for char in text if not unicodedata.combining(char))
+
+
 def unaccent_and_upper(text: str) -> str:
     text = unicodedata.normalize('NFKD', text)
     text = text.encode('ASCII', 'ignore').decode('utf-8')

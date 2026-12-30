@@ -16,8 +16,11 @@ The two raw CNAF files come from data/.env:
   - with a matricule: on matricule + child nom, prenom and birthdate
   - without one: on the five identity fields of cnaf_matricule_fc_lca_matching, 'unique'
     verdicts only, the allocataire being the parent who FranceConnected or the conjoint
-- Write the matched rows of both kinds alike, with the CNAF's raw values (CODORG zero-padded to
-  3 digits) and sorted by CODORG,
+- Give every matched row the responsable du dossier of its household, found by matricule in the
+  raw files (a non-AAH row first, then the first file): an AAH row first gets its own allocataire,
+  the beneficiary, in its child columns (cnaf_inscrits_lib.reassocier_responsable)
+- Write the matched rows of both kinds alike, with the CNAF's raw values without accents (CODORG
+  zero-padded to 3 digits) and sorted by CODORG,
   to cnaf-<input file name>, without column names, between a PASSPORT;<date>;<heure> line
   stamped with the processing time and a FIN;<row count> line (cnaf_inscrits_lib.framed_csv)
 - Write the identifiers of the inscrits that were not found, and why, to
@@ -97,6 +100,8 @@ def main() -> None:
     df_raw = inscrits.build_raw_candidates(df_first, df_aeeh)
     print(f"{len(df_raw)} distinct raw row(s) with a matricule and a child birthdate")
     df_fc_candidates = inscrits.build_fc_candidates(df_first, df_aeeh)
+    df_responsables = inscrits.responsables_dossier(df_first, df_aeeh)
+    print(f"{len(df_responsables)} household(s) with a responsable du dossier")
 
     # --- inscrits
     df_inscrits = pd.read_csv(inscrits_filepath, sep=';', dtype=str, keep_default_na=False,
@@ -145,6 +150,10 @@ def main() -> None:
     print(df_matched['fichier'].value_counts().sort_index()
           .rename(index={1: cnaf_filepath, 2: cnaf_aeeh_filepath}).to_string())
 
+    df_matched, counts = inscrits.reassocier_responsable(df_matched, df_responsables)
+    print(f"{counts['aah_completees']} AAH row(s) given their beneficiary in the child columns, "
+          f"{counts['responsables_changes']} row(s) given another responsable du dossier than their own row's")
+
     df_output = inscrits.format_output(df_matched)
     duplicate_count = len(df_matched) - len(df_output)
     if duplicate_count:
@@ -154,6 +163,8 @@ def main() -> None:
     codorg_on_3_digits = df_output['CODORG'].str.fullmatch(r'\d{3}')
     assert codorg_on_3_digits.all(), \
         f"CODORG not on 3 digits: {sorted(set(df_output.loc[~codorg_on_3_digits, 'CODORG']))}"
+    non_ascii = inscrits.non_ascii_values(df_output)
+    assert not non_ascii, f"{len(non_ascii)} value(s) still not ASCII, e.g. {non_ascii[:5]}"
 
     output_filepath.write_text(inscrits.framed_csv(df_output, datetime.now()), encoding='utf-8')
     print(f"{len(df_output)} row(s) written to {output_filepath}")

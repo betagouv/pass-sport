@@ -15,7 +15,7 @@ FC_DATABASE_URL; psql runs the query.
 1000 rows are drawn among the codes the worker knows, at least one per motif, the rest in
 proportion (cnaf_inscrits_lib.sample_non_retrouves), with a fixed seed, in
 cnaf_inscrits_lib.NON_RETROUVES_COLUMNS: the code and the situation of the inscription (QF, AEEH,
-AAH), then what the worker knows. They are written to
+AAH), then what the worker knows. They are written without accents to
 cnaf-echantillon-non-retrouves-<timestamp>.csv, next to the input.
 """
 
@@ -109,6 +109,10 @@ def main() -> None:
 
     print("\nFilled fields in the sample:")
     print((df_sample != '').sum().to_string())
+
+    df_sample = inscrits.unaccent_columns(df_sample)
+    non_ascii = inscrits.non_ascii_values(df_sample)
+    assert not non_ascii, f"{len(non_ascii)} value(s) still not ASCII, e.g. {non_ascii[:5]}"
 
     df_sample.to_csv(output_filepath, sep=';', index=False, encoding='utf-8')
     print(f"\n{len(df_sample)} row(s) written to {output_filepath}")
